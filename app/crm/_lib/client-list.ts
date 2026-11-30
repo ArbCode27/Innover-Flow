@@ -75,6 +75,23 @@ export const listClientPlans = (clients: Client[]) =>
 export const listClientFranchises = (clients: Client[]) =>
   uniqueLabels(clients, (client) => client.franquicia);
 
+export type ClientFranchiseStat = {
+  name: string;
+  count: number;
+};
+
+export const countClientFranchises = (clients: Client[]): ClientFranchiseStat[] => {
+  const counts = new Map<string, number>();
+  for (const client of clients) {
+    const name = client.franquicia?.trim();
+    if (!name) continue;
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((left, right) => left.name.localeCompare(right.name, "es"));
+};
+
 const openTicketClientIds = (tickets: Ticket[]) => {
   const ids = new Set<number>();
   for (const ticket of tickets) {

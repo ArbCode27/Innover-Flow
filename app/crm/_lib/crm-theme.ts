@@ -34,10 +34,10 @@ export const CRM_DIALOG =
   "rounded-3xl bg-[var(--crm-dialog)] text-slate-900 shadow-xl backdrop-blur-none dark:text-slate-100";
 
 export const CRM_MENU =
-  "crm-glass-strong rounded-2xl text-slate-900 dark:text-slate-100";
+  "rounded-2xl border border-slate-200 bg-[var(--crm-dialog)] text-slate-900 shadow-lg backdrop-blur-none dark:border-white/10 dark:text-slate-100";
 
 export const CRM_MENU_ITEM =
-  "cursor-pointer rounded-2xl text-slate-700 focus:bg-white/70 focus:text-slate-900 dark:text-slate-200 dark:focus:bg-white/10 dark:focus:text-white";
+  "cursor-pointer rounded-2xl text-slate-800 focus:bg-slate-100 focus:text-slate-950 dark:text-slate-100 dark:focus:bg-slate-700 dark:focus:text-white";
 
 /** Shared focus ring for interactive CRM controls (WCAG-visible focus). */
 export const CRM_FOCUS_RING =

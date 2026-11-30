@@ -38,6 +38,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import type {
   Organization,
@@ -48,7 +55,7 @@ import {
   runClientDirectorySync,
   type ClientDirectorySyncProgress,
 } from "../../_lib/run-client-directory-sync";
-import { CRM_SURFACES } from "../../_lib/crm-theme";
+import { CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES } from "../../_lib/crm-theme";
 
 type Provider = "wispro" | "smartolt" | "sae";
 
@@ -83,7 +90,7 @@ const WisproCard = ({
   canEdit: boolean;
   isImporting: boolean;
   onChanged: (integration: OrganizationIntegration) => void;
-  onImportClients: (provider: "wispro" | "sae") => void;
+  onImportClients: (provider: "wispro" | "sae", franchise?: string | null) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -332,7 +339,7 @@ const SaeCard = ({
   canEdit: boolean;
   isImporting: boolean;
   onChanged: (integration: OrganizationIntegration) => void;
-  onImportClients: (provider: "wispro" | "sae") => void;
+  onImportClients: (provider: "wispro" | "sae", franchise?: string | null) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -345,6 +352,13 @@ const SaeCard = ({
   const [testContractId, setTestContractId] = useState(
     String(integration.config.test_contract_id || ""),
   );
+  const [franchiseOpen, setFranchiseOpen] = useState(false);
+  const [franchiseChoice, setFranchiseChoice] = useState("all");
+  const [franchiseTyped, setFranchiseTyped] = useState("");
+  const [franchiseOptions, setFranchiseOptions] = useState<
+    Array<{ name: string; count: number }>
+  >([]);
+  const [loadingFranchises, setLoadingFranchises] = useState(false);
 
   useEffect(() => {
     setBaseUrl(
@@ -417,6 +431,29 @@ const SaeCard = ({
     }
     onChanged(emptyIntegration("sae"));
     toast.success("SAE Plus desconectado");
+  };
+
+  const handleOpenFranchiseImport = () => {
+    setFranchiseChoice("all");
+    setFranchiseTyped("");
+    setFranchiseOpen(true);
+    setLoadingFranchises(true);
+    void fetch("/api/crm/clients/franchises", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = (await response.json()) as {
+          franchises?: Array<{ name: string; count: number }>;
+        };
+        setFranchiseOptions(payload.franchises || []);
+      })
+      .catch(() => setFranchiseOptions([]))
+      .finally(() => setLoadingFranchises(false));
+  };
+
+  const handleConfirmFranchiseImport = () => {
+    const typed = franchiseTyped.trim();
+    const franchise = typed || (franchiseChoice === "all" ? null : franchiseChoice);
+    setFranchiseOpen(false);
+    onImportClients("sae", franchise);
   };
 
   return (
@@ -560,10 +597,61 @@ const SaeCard = ({
                 size="sm"
                 variant="secondary"
                 disabled={!canEdit || isImporting}
-                onClick={() => onImportClients("sae")}
+                onClick={handleOpenFranchiseImport}
               >
                 {isImporting ? "Importando…" : "Importar clientes"}
               </CrmButton>
+              <Dialog open={franchiseOpen} onOpenChange={setFranchiseOpen}>
+                <DialogContent className="sm:max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Importar clientes de SAE</DialogTitle>
+                    <DialogDescription>
+                      Elige una franquicia para traer solo sus abonados, o importa el padrón completo.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-2">
+                    <Label htmlFor="sae-import-franchise">Franquicia</Label>
+                    <Select value={franchiseChoice} onValueChange={setFranchiseChoice}>
+                      <SelectTrigger id="sae-import-franchise" aria-label="Franquicia a importar">
+                        <SelectValue placeholder="Todas las franquicias" />
+                      </SelectTrigger>
+                      <SelectContent className={CRM_MENU}>
+                        <SelectItem value="all" className={CRM_MENU_ITEM}>
+                          Todas las franquicias
+                        </SelectItem>
+                        {franchiseOptions.map((item) => (
+                          <SelectItem key={item.name} value={item.name} className={CRM_MENU_ITEM}>
+                            {item.name} ({item.count})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Label htmlFor="sae-import-franchise-name">O escribe el nombre</Label>
+                    <Input
+                      id="sae-import-franchise-name"
+                      value={franchiseTyped}
+                      onChange={(event) => setFranchiseTyped(event.target.value)}
+                      placeholder="Ej. TV STAR"
+                      autoComplete="off"
+                    />
+                    <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                      {loadingFranchises
+                        ? "Cargando el listado de franquicias…"
+                        : franchiseOptions.length
+                          ? `${franchiseOptions.length} franquicias en esta sucursal.`
+                          : "Todavía no hay franquicias guardadas. La primera importación puede traer todas."}
+                    </p>
+                  </div>
+                  <DialogFooter>
+                    <CrmButton type="button" variant="secondary" onClick={() => setFranchiseOpen(false)}>
+                      Cancelar
+                    </CrmButton>
+                    <CrmButton type="button" onClick={handleConfirmFranchiseImport}>
+                      Importar
+                    </CrmButton>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <CrmButton size="sm" variant="ghost" disabled={!canEdit}>
@@ -858,6 +946,7 @@ const SmartOltCard = ({
 
 type ClientImportView = {
   provider: "wispro" | "sae";
+  franchise: string | null;
   status: "running" | "done" | "error";
   message: string;
   page: number;
@@ -870,8 +959,12 @@ type ClientImportView = {
   activity: string[];
 };
 
-const emptyImportView = (provider: "wispro" | "sae"): ClientImportView => ({
+const emptyImportView = (
+  provider: "wispro" | "sae",
+  franchise: string | null = null,
+): ClientImportView => ({
   provider,
+  franchise,
   status: "running",
   message: "Preparando la importación…",
   page: 0,
@@ -921,6 +1014,7 @@ const ClientImportDialog = ({
         <DialogHeader>
           <DialogTitle>
             {running ? `Importando clientes de ${label}` : `Importación de ${label}`}
+            {view?.franchise ? ` · ${view.franchise}` : ""}
           </DialogTitle>
           <DialogDescription>{view?.message}</DialogDescription>
         </DialogHeader>
@@ -1007,22 +1101,24 @@ export const IntegrationsSettingsSection = ({
   const [clientImport, setClientImport] = useState<ClientImportView | null>(null);
   const importLock = useRef(false);
 
-  const handleImportClients = (provider: "wispro" | "sae") => {
+  const handleImportClients = (provider: "wispro" | "sae", franchise?: string | null) => {
     if (importLock.current) return;
     importLock.current = true;
-    const label = provider === "wispro" ? "Wispro" : "SAE";
-    setClientImport(emptyImportView(provider));
+    const selectedFranchise = provider === "sae" ? franchise?.trim() || null : null;
+    const label = provider === "wispro" ? "Wispro" : selectedFranchise ? `SAE · ${selectedFranchise}` : "SAE";
+    setClientImport(emptyImportView(provider, selectedFranchise));
 
     void runClientDirectorySync(
       provider,
       (progress: ClientDirectorySyncProgress) => {
       setClientImport((current) => {
-        const base = current?.provider === provider ? current : emptyImportView(provider);
+        const base = current?.provider === provider ? current : emptyImportView(provider, selectedFranchise);
         const activity = progress.done
           ? base.activity
           : [...base.activity, progress.message].slice(-6);
         return {
           provider,
+          franchise: selectedFranchise,
           status: progress.done ? "done" : "running",
           message: progress.message,
           page: progress.page,
@@ -1037,12 +1133,14 @@ export const IntegrationsSettingsSection = ({
       });
     },
       organization?.id,
+      selectedFranchise,
     )
       .then((result) => {
         const source = provider === "sae" ? "contratos" : "clientes";
         const message = `Listo. ${result.processed} ${source} revisados: ${result.created} personas nuevas, ${result.updated} actualizadas y ${result.skipped} omitidas.`;
         setClientImport((current) => ({
-          ...(current || emptyImportView(provider)),
+          ...(current || emptyImportView(provider, selectedFranchise)),
+          franchise: selectedFranchise,
           status: "done",
           message,
           created: result.created,
@@ -1057,7 +1155,8 @@ export const IntegrationsSettingsSection = ({
         const message =
           error instanceof Error ? error.message : "No se importaron los clientes";
         setClientImport((current) => ({
-          ...(current || emptyImportView(provider)),
+          ...(current || emptyImportView(provider, selectedFranchise)),
+          franchise: selectedFranchise,
           status: "error",
           message,
         }));

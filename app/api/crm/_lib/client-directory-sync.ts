@@ -409,27 +409,42 @@ const clientColumnAvailable = async (supabase: SupabaseClient, column: string) =
   throw new Error(message || "No se pudo leer el padrón");
 };
 
+const sameFranchise = (value: string | null | undefined, wanted: string) =>
+  String(value || "")
+    .trim()
+    .localeCompare(wanted, "es", { sensitivity: "accent" }) === 0;
+
 const syncSaePage = async (
   supabase: SupabaseClient,
   organizationId: string,
   cursor: string | null,
+  franchise: string | null,
 ): Promise<DirectorySyncResult> => {
   const config = await getOrganizationSaeConfig(organizationId);
   const keepSaeId = await clientColumnAvailable(supabase, "sae_abonado_id");
   const keepFranquicia = await clientColumnAvailable(supabase, "franquicia");
+  const saeCursor = cursor && cursor !== "start" ? cursor : null;
   const listed = await searchSaeAbonados(config, {
     limit: saePageLimit,
-    cursor: cursor && cursor !== "start" ? cursor : null,
+    cursor: saeCursor,
+    franquiciaNombre: franchise,
   }).catch(async (error: unknown) => {
     if (saePageLimit === 40) throw error;
     saePageLimit = 40;
     return searchSaeAbonados(config, {
       limit: saePageLimit,
-      cursor: cursor && cursor !== "start" ? cursor : null,
+      cursor: saeCursor,
+      franquiciaNombre: franchise,
     });
   });
   const next = listed.pagination?.nextPageToken?.trim() || null;
-  const contracts = listed.data || [];
+  const wanted = franchise?.trim() || "";
+  const contracts = (listed.data || []).filter((abonado) => {
+    if (!wanted) return true;
+    const name = abonado.franquiciaNombre?.trim() || "";
+    if (!name) return true;
+    return sameFranchise(name, wanted);
+  });
   const counts: DirectorySyncResult = {
     ...EMPTY,
     processed: contracts.length,
@@ -471,12 +486,13 @@ export const syncClientDirectoryPage = async (
   provider: DirectorySyncProvider,
   cursor: string | null,
   runId: number | null = null,
+  franchise: string | null = null,
 ) => {
   const run = await openSyncRun(supabase, organizationId, provider, runId);
   const counts =
     provider === "wispro"
       ? await syncWisproPage(supabase, organizationId, cursor)
-      : await syncSaePage(supabase, organizationId, cursor);
+      : await syncSaePage(supabase, organizationId, cursor, franchise);
   counts.runId = run?.id ?? null;
   await saveSyncRun(supabase, run, counts);
   return counts;

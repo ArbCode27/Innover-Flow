@@ -22,8 +22,12 @@ type StoredSync = {
   summary: ClientDirectorySyncSummary;
 };
 
-const storageKey = (provider: "wispro" | "sae", organizationId?: string | null) =>
-  `innover.directory-sync.${organizationId || "org"}.${provider}`;
+const storageKey = (
+  provider: "wispro" | "sae",
+  organizationId?: string | null,
+  franchise?: string | null,
+) =>
+  `innover.directory-sync.${organizationId || "org"}.${provider}.${franchise?.trim() || "all"}`;
 
 const readStoredSync = (key: string): StoredSync | null => {
   if (typeof sessionStorage === "undefined") return null;
@@ -40,8 +44,10 @@ export const runClientDirectorySync = async (
   provider: "wispro" | "sae",
   onProgress?: (progress: ClientDirectorySyncProgress) => void,
   organizationId?: string | null,
+  franchise?: string | null,
 ): Promise<ClientDirectorySyncSummary> => {
-  const key = storageKey(provider, organizationId);
+  const selectedFranchise = provider === "sae" ? franchise?.trim() || null : null;
+  const key = storageKey(provider, organizationId, selectedFranchise);
   const stored = readStoredSync(key);
   let cursor: string | null = stored?.cursor || null;
   let runId: number | null = stored?.runId || null;
@@ -52,7 +58,7 @@ export const runClientDirectorySync = async (
     processed: 0,
     errors: [],
   };
-  const label = provider === "wispro" ? "Wispro" : "SAE";
+  const label = provider === "wispro" ? "Wispro" : selectedFranchise ? `SAE · ${selectedFranchise}` : "SAE";
   const sourceLabel = provider === "sae" ? "contratos" : "clientes";
   let finished = false;
 
@@ -69,7 +75,7 @@ export const runClientDirectorySync = async (
     const response = await fetch("/api/crm/clients/directory-sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider, cursor, runId }),
+      body: JSON.stringify({ provider, cursor, runId, franchise: selectedFranchise }),
     });
     const payload = (await response.json()) as ClientDirectorySyncSummary & {
       ok?: boolean;

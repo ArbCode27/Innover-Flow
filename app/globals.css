@@ -355,13 +355,15 @@ html.dark[data-crm-accent="teal"] {
 }
 
 /*
-  Modal surfaces stay opaque. This rule is unlayered so it wins over
-  bg-background and any glass utility still attached to a dialog.
+  Modal surfaces and select menus stay opaque. This rule is unlayered so
+  it wins over any glass utility still attached to those controls.
 */
 [data-slot="dialog-content"],
 [data-slot="alert-dialog-content"],
 [data-slot="sheet-content"],
-[data-slot="drawer-content"] {
+[data-slot="drawer-content"],
+[data-slot="select-content"],
+[data-slot="select-trigger"] {
   background-color: var(--crm-dialog);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;

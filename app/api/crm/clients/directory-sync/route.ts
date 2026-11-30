@@ -14,6 +14,7 @@ const bodySchema = z.object({
   provider: z.enum(["wispro", "sae"]),
   cursor: z.string().trim().nullable().optional(),
   runId: z.number().int().positive().nullable().optional(),
+  franchise: z.string().trim().max(120).nullable().optional(),
 });
 
 export const maxDuration = 60;
@@ -55,6 +56,7 @@ export const POST = async (request: NextRequest) => {
       parsed.data.provider,
       parsed.data.cursor || null,
       parsed.data.runId ?? null,
+      parsed.data.provider === "sae" ? parsed.data.franchise || null : null,
     );
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

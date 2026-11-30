@@ -4,6 +4,7 @@ import {
   CLIENT_FRANCHISE_NONE,
   CLIENT_PLAN_NONE,
   EMPTY_CLIENT_LIST_QUERY,
+  countClientFranchises,
   filterClients,
   sliceClientPage,
 } from "./client-list.ts";
@@ -143,6 +144,14 @@ describe("filterClients", () => {
       }).map((item) => item.id),
       [2],
     );
+  });
+});
+
+describe("countClientFranchises", () => {
+  it("counts named franchises and sorts them in Spanish", () => {
+    assert.deepEqual(countClientFranchises(directory), [
+      { name: "TV STAR", count: 1 },
+    ]);
   });
 });
 

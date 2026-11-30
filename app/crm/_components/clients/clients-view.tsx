@@ -10,7 +10,7 @@ import {
   EMPTY_CLIENT_LIST_QUERY,
   filterClients,
   hasActiveClientFilters,
-  listClientFranchises,
+  countClientFranchises,
   listClientPlans,
   sliceClientPage,
   type ClientListQuery,
@@ -64,7 +64,7 @@ export const ClientsView = ({
     [clients, tickets, query],
   );
   const plans = useMemo(() => listClientPlans(clients), [clients]);
-  const franchises = useMemo(() => listClientFranchises(clients), [clients]);
+  const franchises = useMemo(() => countClientFranchises(clients), [clients]);
   const currentPage = useMemo(
     () => sliceClientPage(filteredClients, page, pageSize),
     [filteredClients, page, pageSize],

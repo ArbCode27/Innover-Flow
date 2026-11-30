@@ -23,6 +23,7 @@ import {
   CLIENT_FRANCHISE_NONE,
   CLIENT_PAGE_SIZES,
   CLIENT_PLAN_NONE,
+  type ClientFranchiseStat,
   type ClientListQuery,
 } from "../../_lib/client-list";
 import { CrmButton } from "../shared/crm-button";
@@ -30,7 +31,7 @@ import { CrmButton } from "../shared/crm-button";
 interface ClientsControlsProps {
   query: ClientListQuery;
   plans: string[];
-  franchises: string[];
+  franchises: ClientFranchiseStat[];
   hasActiveFilters: boolean;
   onQueryChange: (query: ClientListQuery) => void;
   onClear: () => void;
@@ -52,12 +53,13 @@ export const ClientsControls = ({
     !plans.includes(query.plan)
       ? [query.plan, ...plans]
       : plans;
+  const franchiseNames = franchises.map((item) => item.name);
   const franchiseOptions =
     query.franchise !== "all" &&
     query.franchise !== CLIENT_FRANCHISE_NONE &&
-    !franchises.includes(query.franchise)
-      ? [query.franchise, ...franchises]
-      : franchises;
+    !franchiseNames.includes(query.franchise)
+      ? [query.franchise, ...franchiseNames]
+      : franchiseNames;
 
   return (
     <div className={`space-y-3 rounded-2xl p-4 ${CRM_SURFACES.elevated}`}>
@@ -95,6 +97,54 @@ export const ClientsControls = ({
           ) : null}
         </div>
       </div>
+
+      {franchises.length ? (
+        <div>
+          <p className={`mb-1.5 text-xs font-medium ${CRM_SURFACES.textMuted}`}>
+            Franquicias
+          </p>
+          <div className="flex flex-wrap gap-2" role="list" aria-label="Listado de franquicias">
+            <button
+              type="button"
+              role="listitem"
+              aria-pressed={query.franchise === "all"}
+              onClick={() => onQueryChange({ ...query, franchise: "all" })}
+              className={`cursor-pointer rounded-full border px-3 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                query.franchise === "all"
+                  ? "border-primary bg-primary/15 text-primary"
+                  : `${CRM_SURFACES.border} ${CRM_SURFACES.textSecondary}`
+              }`}
+            >
+              Todas
+            </button>
+            {franchises.map((item) => {
+              const selected = query.franchise === item.name;
+              return (
+                <button
+                  key={item.name}
+                  type="button"
+                  role="listitem"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    onQueryChange({
+                      ...query,
+                      franchise: selected ? "all" : item.name,
+                    })
+                  }
+                  className={`cursor-pointer rounded-full border px-3 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                    selected
+                      ? "border-primary bg-primary/15 text-primary"
+                      : `${CRM_SURFACES.border} ${CRM_SURFACES.textSecondary}`
+                  }`}
+                >
+                  {item.name}
+                  <span className="ml-1.5 tabular-nums opacity-70">{item.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <Select
