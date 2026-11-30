@@ -358,7 +358,7 @@ const SaeCard = ({
   const [franchiseChoice, setFranchiseChoice] = useState("all");
   const [franchiseTyped, setFranchiseTyped] = useState("");
   const [franchiseOptions, setFranchiseOptions] = useState<
-    Array<{ name: string; count: number }>
+    Array<{ name: string; count: number; connected: boolean }>
   >([]);
   const [loadingFranchises, setLoadingFranchises] = useState(false);
 
@@ -443,12 +443,17 @@ const SaeCard = ({
     void fetch("/api/crm/franchises", { cache: "no-store" })
       .then(async (response) => {
         const payload = (await response.json()) as {
-          franchises?: Array<{ name: string; saeFranchiseName: string | null }>;
+          franchises?: Array<{
+            name: string;
+            saeFranchiseName: string | null;
+            saeConnected?: boolean;
+          }>;
         };
         setFranchiseOptions(
           (payload.franchises || []).map((item) => ({
             name: item.saeFranchiseName || item.name,
             count: 0,
+            connected: Boolean(item.saeConnected),
           })),
         );
       })
@@ -614,7 +619,7 @@ const SaeCard = ({
                   <DialogHeader>
                     <DialogTitle>Importar clientes de SAE</DialogTitle>
                     <DialogDescription>
-                      Elige una franquicia para guardar sus abonados en esa organización. Si eliges todas, cada abonado entra en la franquicia que le corresponde.
+                      Elige una franquicia para importarla con sus propias credenciales SAE. Si eliges todas, se usa la SAE de la principal y cada abonado entra en su franquicia.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-2">
@@ -629,7 +634,7 @@ const SaeCard = ({
                         </SelectItem>
                         {franchiseOptions.map((item) => (
                           <SelectItem key={item.name} value={item.name} className={CRM_MENU_ITEM}>
-                            {item.count > 0 ? `${item.name} (${item.count})` : item.name}
+                            {item.connected ? item.name : `${item.name} · sin SAE`}
                           </SelectItem>
                         ))}
                       </SelectContent>

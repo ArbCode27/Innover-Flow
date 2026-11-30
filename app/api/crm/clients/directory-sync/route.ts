@@ -59,8 +59,14 @@ export const POST = async (request: NextRequest) => {
       parsed.data.provider,
     );
     if (!connected) {
+      const missingFranchise = parsed.data.provider === "sae" && target.franchise;
       return NextResponse.json(
-        { ok: false, error: "Esa integración no está conectada" },
+        {
+          ok: false,
+          error: missingFranchise
+            ? `SAE no está conectado en ${target.franchise}. Agrega sus credenciales antes de importar.`
+            : "Esa integración no está conectada",
+        },
         { status: 409 },
       );
     }

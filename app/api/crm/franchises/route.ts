@@ -13,15 +13,39 @@ import {
   generateUniqueSlug,
   seedDefaultOrganizationData,
 } from "../_lib/organization-seed";
+import { getInitials } from "@/app/crm/_lib/formatters";
+import { encryptIntegrationSecret } from "../_lib/integration-secrets";
 import { readQueryError } from "../_lib/onu-directory";
+import { hashPassword } from "../_lib/password";
 import { selectAllPages } from "../_lib/paged-select";
+import { syncOrganizationSaeAccounts } from "../_lib/sae-accounts";
+import { serializeSaeSecret, verifySae } from "../_lib/sae-api";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
+
+const SAE_DEFAULT_URL = "https://apiservice.saeplus.com";
+
+const saeCredentialsSchema = z.object({
+  apiToken: z.string().trim().min(4, "El Api-Token es obligatorio").max(500),
+  apiConnect: z.string().trim().min(1, "El Api-Connect es obligatorio").max(100),
+  baseUrl: z.string().trim().url("La URL de SAE no es válida").max(300).optional(),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email("El correo de acceso no es válido").toLowerCase(),
+  password: z
+    .string()
+    .min(6, "La contraseña debe tener al menos 6 caracteres")
+    .max(100)
+    .optional(),
+});
 
 const franchiseSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(120),
   saeFranchiseName: z.string().trim().min(2).max(120),
   status: z.enum(["active", "suspended"]).optional(),
+  sae: saeCredentialsSchema.optional(),
+  login: loginSchema.optional(),
 });
 
 const deleteSchema = z.object({
@@ -141,7 +165,7 @@ export const GET = async (request: NextRequest) => {
       });
     }
 
-    const [organizations, clientCounts, conversationCounts, paymentCounts, integrations] =
+    const [organizations, clientCounts, conversationCounts, paymentCounts, integrations, logins] =
       await Promise.all([
         supabase.from("organizations").select("id, status").in("id", ids),
         countClientsForFranchises(supabase, context.organizationId, scope.franchises),
@@ -149,9 +173,10 @@ export const GET = async (request: NextRequest) => {
         countByOrganization(supabase, "crm_payments", ids, "EN_PROCESO"),
         supabase
           .from("organization_integrations")
-          .select("organization_id, status")
+          .select("organization_id, status, credentials_encrypted")
           .eq("provider", "sae")
           .in("organization_id", ids),
+        listFranchiseLogins(supabase, context.organizationId, ids),
       ]);
     if (organizations.error) throw organizations.error;
 
@@ -161,7 +186,7 @@ export const GET = async (request: NextRequest) => {
     const saeById = new Map(
       (integrations.data || []).map((row) => [
         String(row.organization_id),
-        row.status === "connected",
+        row.status === "connected" && Boolean(row.credentials_encrypted),
       ]),
     );
 
@@ -178,11 +203,228 @@ export const GET = async (request: NextRequest) => {
         openConversationCount: conversationCounts.get(item.id) || 0,
         pendingPaymentCount: paymentCounts.get(item.id) || 0,
         saeConnected: saeById.get(item.id) || false,
+        loginEmail: logins.get(item.id)?.email || null,
       })),
       readOrganizationIds: scope.readOrganizationIds,
     });
   } catch (error) {
     return handleError(error);
+  }
+};
+
+const connectFranchiseSae = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  organizationId: string,
+  agentId: number,
+  credentials: z.infer<typeof saeCredentialsSchema>,
+) => {
+  const verified = await verifySae(
+    credentials.apiToken,
+    credentials.apiConnect,
+    credentials.baseUrl || SAE_DEFAULT_URL,
+  );
+  const now = new Date().toISOString();
+  const { error } = await supabase.from("organization_integrations").upsert(
+    {
+      organization_id: organizationId,
+      provider: "sae",
+      status: "connected",
+      config: { base_url: verified.base_url, test_contract_id: null },
+      credentials_encrypted: encryptIntegrationSecret(
+        serializeSaeSecret({
+          apiToken: credentials.apiToken,
+          apiConnect: credentials.apiConnect,
+        }),
+      ),
+      last_verified_at: now,
+      last_error: null,
+      configured_by: agentId,
+      updated_at: now,
+    },
+    { onConflict: "organization_id,provider" },
+  );
+  if (error) throw error;
+  await syncOrganizationSaeAccounts(supabase, organizationId, {
+    baseUrl: verified.base_url,
+    apiToken: credentials.apiToken.trim(),
+    apiConnect: credentials.apiConnect.trim(),
+    testContractId: null,
+  });
+};
+
+const franchiseHasSae = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  organizationId: string,
+) => {
+  const { data, error } = await supabase
+    .from("organization_integrations")
+    .select("status, credentials_encrypted")
+    .eq("organization_id", organizationId)
+    .eq("provider", "sae")
+    .maybeSingle();
+  if (error) throw error;
+  return data?.status === "connected" && Boolean(data.credentials_encrypted);
+};
+
+type FranchiseLogin = { id: number; email: string; userId: string | null };
+
+const listFranchiseLogins = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  parentOrganizationId: string,
+  franchiseIds: string[],
+) => {
+  const { data: members, error } = await supabase
+    .from("organization_members")
+    .select("organization_id, agent_id")
+    .in("organization_id", [parentOrganizationId, ...franchiseIds])
+    .eq("status", "active");
+  if (error) throw error;
+
+  const parentAgents = new Set(
+    (members || [])
+      .filter((row) => row.organization_id === parentOrganizationId)
+      .map((row) => Number(row.agent_id)),
+  );
+  const dedicated = (members || []).filter(
+    (row) => row.organization_id !== parentOrganizationId && !parentAgents.has(Number(row.agent_id)),
+  );
+  const agentIds = [...new Set(dedicated.map((row) => Number(row.agent_id)))];
+  const logins = new Map<string, FranchiseLogin>();
+  if (!agentIds.length) return logins;
+
+  const { data: agents, error: agentError } = await supabase
+    .from("agents")
+    .select("id, email, user_id, organization_id")
+    .in("id", agentIds);
+  if (agentError) throw agentError;
+  const byId = new Map((agents || []).map((agent) => [Number(agent.id), agent]));
+  for (const member of dedicated) {
+    const agent = byId.get(Number(member.agent_id));
+    if (!agent?.email) continue;
+    const franchiseId = String(member.organization_id);
+    const current = logins.get(franchiseId);
+    if (current && agent.organization_id !== franchiseId) continue;
+    logins.set(franchiseId, {
+      id: Number(agent.id),
+      email: String(agent.email),
+      userId: agent.user_id ? String(agent.user_id) : null,
+    });
+  }
+  return logins;
+};
+
+const ensureFranchiseLogin = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  parentOrganizationId: string,
+  franchise: { id: string; name: string },
+  login: { email: string; password?: string },
+) => {
+  const email = login.email.trim().toLowerCase();
+  const password = login.password?.trim() || "";
+  const current = (await listFranchiseLogins(supabase, parentOrganizationId, [franchise.id])).get(franchise.id) || null;
+  const { data: emailOwner, error: emailError } = await supabase
+    .from("agents")
+    .select("id")
+    .eq("email", email)
+    .maybeSingle();
+  if (emailError) throw emailError;
+  if (emailOwner && (!current || Number(emailOwner.id) !== current.id)) {
+    throw new OrganizationScopeError("Ese correo ya está registrado", 400);
+  }
+  let userId = current?.userId || null;
+  if (!userId && password.length < 6) {
+    throw new OrganizationScopeError("Indica una contraseña de al menos 6 caracteres", 400);
+  }
+  if (userId) {
+    const { error } = await supabase.auth.admin.updateUserById(userId, {
+      email,
+      email_confirm: true,
+      ...(password ? { password } : {}),
+    });
+    if (error) {
+      throw new OrganizationScopeError(error.message || "No se pudo actualizar el acceso", 400);
+    }
+  } else {
+    const { data, error } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: {
+        name: franchise.name,
+        role: "admin",
+        organization_id: franchise.id,
+        org_role: "owner",
+      },
+    });
+    if (error) {
+      const duplicate = error.message.toLowerCase().includes("already");
+      throw new OrganizationScopeError(
+        duplicate ? "Ese correo ya está registrado" : error.message || "No se pudo crear el usuario",
+        400,
+      );
+    }
+    userId = data.user?.id || null;
+  }
+
+  const createdAuthUserId = current?.userId ? null : userId;
+  try {
+  const now = new Date().toISOString();
+  const profile = {
+    user_id: userId,
+    organization_id: franchise.id,
+    name: franchise.name,
+    email,
+    role: "admin" as const,
+    status: "offline" as const,
+    initials: getInitials(franchise.name),
+    updated_at: now,
+    ...(password ? { password: await hashPassword(password) } : {}),
+  };
+  let agentId = current?.id || null;
+  if (!agentId && emailOwner) agentId = Number(emailOwner.id);
+  if (!agentId) {
+    const { data: triggered, error: triggeredError } = await supabase
+      .from("agents")
+      .select("id")
+      .eq("email", email)
+      .maybeSingle();
+    if (triggeredError) throw triggeredError;
+    if (triggered) agentId = Number(triggered.id);
+  }
+  if (agentId) {
+    const { error } = await supabase.from("agents").update(profile).eq("id", agentId);
+    if (error) throw error;
+  } else {
+    const { data: inserted, error } = await supabase
+      .from("agents")
+      .insert({
+        ...profile,
+        avatar_color: "#4f8ef7",
+        avatar_bg: "rgba(79,142,247,.15)",
+        max_conversations: 20,
+      })
+      .select("id")
+      .single();
+    if (error) throw error;
+    agentId = Number(inserted.id);
+  }
+
+  const { error: memberError } = await supabase.from("organization_members").upsert(
+    {
+      organization_id: franchise.id,
+      agent_id: agentId,
+      role: "owner",
+      status: "active",
+    },
+    { onConflict: "organization_id,agent_id" },
+  );
+  if (memberError) throw memberError;
+  return email;
+  } catch (error) {
+    if (createdAuthUserId) {
+      await supabase.auth.admin.deleteUser(createdAuthUserId);
+    }
+    throw error;
   }
 };
 
@@ -193,6 +435,18 @@ export const POST = async (request: NextRequest) => {
     if (!parsed.success) {
       return NextResponse.json(
         { ok: false, error: parsed.error.issues[0]?.message || "Datos inválidos" },
+        { status: 400 },
+      );
+    }
+    if (!parsed.data.sae) {
+      return NextResponse.json(
+        { ok: false, error: "Indica el Api-Token y el Api-Connect de SAE para crear la franquicia" },
+        { status: 400 },
+      );
+    }
+    if (!parsed.data.login?.password) {
+      return NextResponse.json(
+        { ok: false, error: "Indica el correo y la contraseña para entrar a la franquicia" },
         { status: 400 },
       );
     }
@@ -253,6 +507,13 @@ export const POST = async (request: NextRequest) => {
     }
 
     await seedDefaultOrganizationData(supabase, created.id, context.agentId);
+    try {
+      await connectFranchiseSae(supabase, created.id, context.agentId, parsed.data.sae);
+      await ensureFranchiseLogin(supabase, context.organizationId, created, parsed.data.login);
+    } catch (connectError) {
+      await supabase.from("organizations").delete().eq("id", created.id);
+      throw connectError;
+    }
     return NextResponse.json({
       ok: true,
       franchise: {
@@ -296,6 +557,17 @@ export const PATCH = async (request: NextRequest) => {
         { ok: false, error: "Esa franquicia no pertenece a esta organización" },
         { status: 404 },
       );
+    }
+    if (parsed.data.sae) {
+      await connectFranchiseSae(supabase, data.id, context.agentId, parsed.data.sae);
+    } else if (!parsed.data.login && !(await franchiseHasSae(supabase, data.id))) {
+      return NextResponse.json(
+        { ok: false, error: "Esta franquicia no tiene SAE. Indica el Api-Token y el Api-Connect." },
+        { status: 400 },
+      );
+    }
+    if (parsed.data.login) {
+      await ensureFranchiseLogin(supabase, context.organizationId, data, parsed.data.login);
     }
     return NextResponse.json({
       ok: true,

@@ -165,7 +165,7 @@ export const resolveSaeImportTarget = async (
   }
   return {
     writeOrganizationId: match.id,
-    credentialsOrganizationId: sessionOrganizationId,
+    credentialsOrganizationId: match.id,
     franchise: match.saeFranchiseName || match.name,
   };
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, LogIn, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Building2, KeyRound, LogIn, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -35,11 +35,29 @@ import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
 import { LoadingState } from "../shared/loading-state";
 
+const SAE_DEFAULT_URL = "https://apiservice.saeplus.com";
+
 type FranchiseDraft = {
   id: string | null;
   name: string;
   saeFranchiseName: string;
   status: "active" | "suspended";
+  saeConnected: boolean;
+  apiToken: string;
+  apiConnect: string;
+  baseUrl: string;
+  loginEmail: string;
+  loginPassword: string;
+};
+
+type AccessDraft = {
+  id: string;
+  name: string;
+  saeFranchiseName: string;
+  status: "active" | "suspended";
+  email: string;
+  password: string;
+  hasLogin: boolean;
 };
 
 const emptyDraft = (): FranchiseDraft => ({
@@ -47,6 +65,12 @@ const emptyDraft = (): FranchiseDraft => ({
   name: "",
   saeFranchiseName: "",
   status: "active",
+  saeConnected: false,
+  apiToken: "",
+  apiConnect: "",
+  baseUrl: SAE_DEFAULT_URL,
+  loginEmail: "",
+  loginPassword: "",
 });
 
 const statusLabel = (status: FranchiseOption["status"]) =>
@@ -71,6 +95,7 @@ export const FranchisesView = ({
   const [draft, setDraft] = useState<FranchiseDraft | null>(null);
   const [detail, setDetail] = useState<FranchiseOption | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FranchiseOption | null>(null);
+  const [access, setAccess] = useState<AccessDraft | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const loadFranchises = useCallback(async () => {
@@ -103,7 +128,7 @@ export const FranchisesView = ({
     const term = search.trim().toLocaleLowerCase("es");
     const filtered = term
       ? franchises.filter((item) =>
-          `${item.name} ${item.saeFranchiseName || ""}`.toLocaleLowerCase("es").includes(term),
+          `${item.name} ${item.saeFranchiseName || ""} ${item.loginEmail || ""}`.toLocaleLowerCase("es").includes(term),
         )
       : franchises;
     return [...filtered].sort(
@@ -117,6 +142,21 @@ export const FranchisesView = ({
 
   const handleSave = async () => {
     if (!draft) return;
+    const apiToken = draft.apiToken.trim();
+    const apiConnect = draft.apiConnect.trim();
+    const needsCredentials = !draft.id || !draft.saeConnected;
+    if (!draft.id && (!draft.loginEmail.trim() || draft.loginPassword.trim().length < 6)) {
+      toast.error("Indica el correo y una contraseña de al menos 6 caracteres");
+      return;
+    }
+    if (needsCredentials && (!apiToken || !apiConnect)) {
+      toast.error("Indica el Api-Token y el Api-Connect de SAE");
+      return;
+    }
+    if ((apiToken || apiConnect) && (!apiToken || !apiConnect)) {
+      toast.error("Indica el Api-Token y el Api-Connect juntos");
+      return;
+    }
     setIsSaving(true);
     try {
       const response = await fetch("/api/crm/franchises", {
@@ -127,6 +167,12 @@ export const FranchisesView = ({
           name: draft.name,
           saeFranchiseName: draft.saeFranchiseName,
           status: draft.id ? draft.status : undefined,
+          sae: apiToken && apiConnect
+            ? { apiToken, apiConnect, baseUrl: draft.baseUrl.trim() || SAE_DEFAULT_URL }
+            : undefined,
+          login: draft.id
+            ? undefined
+            : { email: draft.loginEmail.trim(), password: draft.loginPassword },
         }),
       });
       const payload = (await response.json()) as { error?: string };
@@ -158,6 +204,47 @@ export const FranchisesView = ({
       }
       toast.success("Franquicia eliminada");
       setPendingDelete(null);
+      await loadFranchises();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveAccess = async () => {
+    if (!access) return;
+    const email = access.email.trim();
+    const password = access.password.trim();
+    if (!email) {
+      toast.error("Indica el correo de acceso");
+      return;
+    }
+    if (!access.hasLogin && password.length < 6) {
+      toast.error("Indica una contraseña de al menos 6 caracteres");
+      return;
+    }
+    if (password && password.length < 6) {
+      toast.error("La contraseña debe tener al menos 6 caracteres");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/crm/franchises", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: access.id,
+          name: access.name,
+          saeFranchiseName: access.saeFranchiseName,
+          login: { email, ...(password ? { password } : {}) },
+        }),
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        toast.error(payload.error || "No se pudo guardar el acceso");
+        return;
+      }
+      toast.success("Acceso de la franquicia actualizado");
+      setAccess(null);
       await loadFranchises();
     } finally {
       setIsSaving(false);
@@ -220,7 +307,7 @@ export const FranchisesView = ({
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Buscar por nombre o SAE"
+          placeholder="Buscar por nombre, SAE o correo"
           aria-label="Buscar franquicias"
           className={`pl-9 ${CRM_SURFACES.border} ${CRM_SURFACES.input} ${CRM_SURFACES.textPrimary}`}
         />
@@ -228,14 +315,15 @@ export const FranchisesView = ({
 
       <div className={CRM_TABLE}>
         <div className="overflow-x-auto">
-          <Table className="min-w-[920px] table-fixed">
+          <Table className="min-w-[1080px] table-fixed">
             <colgroup>
-              <col className="w-[24%]" />
-              <col className="w-[12%]" />
+              <col className="w-[18%]" />
+              <col className="w-[9%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
+              <col className="w-[13%]" />
               <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[16%]" />
-              <col className="w-[12%]" />
+              <col className="w-[18%]" />
               <col className="w-[16%]" />
             </colgroup>
             <TableHeader>
@@ -257,6 +345,9 @@ export const FranchisesView = ({
                 </TableHead>
                 <TableHead className={`border-l px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
                   Estado
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Acceso
                 </TableHead>
                 <TableHead className={`border-l px-5 py-3.5 text-right text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
                   Acciones
@@ -300,6 +391,11 @@ export const FranchisesView = ({
                         {statusLabel(item.status)}
                       </Badge>
                     </TableCell>
+                    <TableCell className={`border-l px-5 py-4 whitespace-normal ${CRM_SURFACES.border}`}>
+                      <p className={`truncate text-sm ${item.loginEmail ? CRM_SURFACES.textPrimary : CRM_SURFACES.textMuted}`}>
+                        {item.loginEmail || "Sin usuario"}
+                      </p>
+                    </TableCell>
                     <TableCell className={`border-l px-5 py-4 ${CRM_SURFACES.border}`}>
                       <div className="flex justify-end gap-2">
                         <CrmButton type="button" size="sm" variant="secondary" onClick={() => setDetail(item)}>
@@ -317,10 +413,37 @@ export const FranchisesView = ({
                                 name: item.name,
                                 saeFranchiseName: item.saeFranchiseName || "",
                                 status: item.status === "suspended" ? "suspended" : "active",
+                                saeConnected: Boolean(item.saeConnected),
+                                apiToken: "",
+                                apiConnect: "",
+                                baseUrl: SAE_DEFAULT_URL,
+                                loginEmail: "",
+                                loginPassword: "",
                               })
                             }
                           >
                             <Pencil className="size-4" aria-hidden="true" />
+                          </CrmButton>
+                        ) : null}
+                        {canEdit ? (
+                          <CrmButton
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Asignar acceso de ${item.name}`}
+                            onClick={() =>
+                              setAccess({
+                                id: item.id,
+                                name: item.name,
+                                saeFranchiseName: item.saeFranchiseName || item.name,
+                                status: item.status === "suspended" ? "suspended" : "active",
+                                email: item.loginEmail || "",
+                                password: "",
+                                hasLogin: Boolean(item.loginEmail),
+                              })
+                            }
+                          >
+                            <KeyRound className="size-4" aria-hidden="true" />
                           </CrmButton>
                         ) : null}
                         <CrmButton
@@ -349,7 +472,7 @@ export const FranchisesView = ({
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={7} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
+                  <TableCell colSpan={8} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
                     {franchises.length ? "Ninguna franquicia coincide con la búsqueda." : "Todavía no hay franquicias."}
                   </TableCell>
                 </TableRow>
@@ -387,6 +510,79 @@ export const FranchisesView = ({
                 }
               />
             </div>
+            {draft?.id ? null : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="franchise-login-email">Correo de acceso</Label>
+                  <Input
+                    id="franchise-login-email"
+                    type="email"
+                    autoComplete="off"
+                    value={draft?.loginEmail || ""}
+                    placeholder="encargado@franquicia.com"
+                    onChange={(event) =>
+                      setDraft((current) => current && { ...current, loginEmail: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="franchise-login-password">Contraseña</Label>
+                  <Input
+                    id="franchise-login-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={draft?.loginPassword || ""}
+                    placeholder="Mínimo 6 caracteres"
+                    onChange={(event) =>
+                      setDraft((current) => current && { ...current, loginPassword: event.target.value })
+                    }
+                  />
+                  <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                    Con este correo entra en el login del CRM y queda solo en esta franquicia.
+                  </p>
+                </div>
+              </>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="franchise-sae-token">Api-Token</Label>
+              <Input
+                id="franchise-sae-token"
+                type="password"
+                autoComplete="new-password"
+                value={draft?.apiToken || ""}
+                placeholder={draft?.saeConnected ? "Dejar vacío para conservar el actual" : "Token de SAE"}
+                onChange={(event) =>
+                  setDraft((current) => current && { ...current, apiToken: event.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="franchise-sae-connect">Api-Connect</Label>
+              <Input
+                id="franchise-sae-connect"
+                autoComplete="off"
+                value={draft?.apiConnect || ""}
+                placeholder={draft?.saeConnected ? "Dejar vacío para conservar el actual" : "ID de empresa"}
+                onChange={(event) =>
+                  setDraft((current) => current && { ...current, apiConnect: event.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="franchise-sae-url">URL de SAE</Label>
+              <Input
+                id="franchise-sae-url"
+                value={draft?.baseUrl || ""}
+                onChange={(event) =>
+                  setDraft((current) => current && { ...current, baseUrl: event.target.value })
+                }
+              />
+              <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                {draft?.id && draft.saeConnected
+                  ? "SAE ya está conectado. Completa token y Api-Connect solo si vas a reemplazarlos."
+                  : "La franquicia no se crea sin credenciales SAE válidas. Quedan cifradas en esa organización."}
+              </p>
+            </div>
             {draft?.id ? (
               <div className="space-y-2">
                 <Label htmlFor="franchise-status">Estado</Label>
@@ -413,7 +609,20 @@ export const FranchisesView = ({
             <CrmButton type="button" variant="secondary" onClick={() => setDraft(null)}>
               Cancelar
             </CrmButton>
-            <CrmButton type="button" disabled={isSaving} onClick={() => void handleSave()}>
+            <CrmButton
+              type="button"
+              disabled={
+                isSaving
+                || !(draft?.name || "").trim()
+                || !(draft?.saeFranchiseName || "").trim()
+                || (!draft?.id && (!(draft?.loginEmail || "").trim() || (draft?.loginPassword || "").trim().length < 6))
+                || (
+                  (!draft?.id || !draft.saeConnected)
+                  && (!(draft?.apiToken || "").trim() || !(draft?.apiConnect || "").trim())
+                )
+              }
+              onClick={() => void handleSave()}
+            >
               {isSaving ? "Guardando…" : "Guardar"}
             </CrmButton>
           </DialogFooter>
@@ -439,6 +648,10 @@ export const FranchisesView = ({
               <dt className={CRM_SURFACES.textMuted}>Pagos en proceso</dt>
               <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>{detail?.pendingPaymentCount || 0}</dd>
             </div>
+            <div className="col-span-2">
+              <dt className={CRM_SURFACES.textMuted}>Correo de acceso</dt>
+              <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>{detail?.loginEmail || "Sin usuario"}</dd>
+            </div>
             <div>
               <dt className={CRM_SURFACES.textMuted}>Credenciales SAE</dt>
               <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>
@@ -455,6 +668,61 @@ export const FranchisesView = ({
                 Entrar
               </CrmButton>
             ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(access)} onOpenChange={(open) => !open && setAccess(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Acceso de {access?.name}</DialogTitle>
+            <DialogDescription>
+              Este correo inicia sesión en el login del CRM y entra solo a esta franquicia.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="franchise-access-email">Correo</Label>
+              <Input
+                id="franchise-access-email"
+                type="email"
+                autoComplete="off"
+                value={access?.email || ""}
+                placeholder="encargado@franquicia.com"
+                onChange={(event) =>
+                  setAccess((current) => current && { ...current, email: event.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="franchise-access-password">Contraseña</Label>
+              <Input
+                id="franchise-access-password"
+                type="password"
+                autoComplete="new-password"
+                value={access?.password || ""}
+                placeholder={access?.hasLogin ? "Dejar vacío para conservar la actual" : "Mínimo 6 caracteres"}
+                onChange={(event) =>
+                  setAccess((current) => current && { ...current, password: event.target.value })
+                }
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <CrmButton type="button" variant="secondary" onClick={() => setAccess(null)}>
+              Cancelar
+            </CrmButton>
+            <CrmButton
+              type="button"
+              disabled={
+                isSaving
+                || !(access?.email || "").trim()
+                || (!access?.hasLogin && (access?.password || "").trim().length < 6)
+              }
+              onClick={() => void handleSaveAccess()}
+            >
+              {isSaving ? "Guardando…" : "Guardar acceso"}
+            </CrmButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -40,6 +40,7 @@ export interface FranchiseOption {
   openConversationCount?: number;
   pendingPaymentCount?: number;
   saeConnected?: boolean;
+  loginEmail?: string | null;
 }
 
 export interface OrganizationReadScope {
