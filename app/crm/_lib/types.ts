@@ -35,6 +35,11 @@ export interface FranchiseOption {
   id: string;
   name: string;
   saeFranchiseName: string | null;
+  status?: "active" | "suspended" | "inactive";
+  clientCount?: number;
+  openConversationCount?: number;
+  pendingPaymentCount?: number;
+  saeConnected?: boolean;
 }
 
 export interface OrganizationReadScope {
@@ -88,6 +93,7 @@ export type CrmView =
   | "history"
   | "quick-replies"
   | "clients"
+  | "franchises"
   | "payments"
   | "tickets"
   | "technicians"

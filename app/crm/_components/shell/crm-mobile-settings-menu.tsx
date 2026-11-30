@@ -7,6 +7,7 @@ import {
   HardHat,
   MessageSquareQuote,
   Settings2,
+  Store,
   Tags,
   Ticket,
   Users,
@@ -31,6 +32,7 @@ interface CrmMobileSettingsMenuProps {
 
 const SETTINGS_ITEMS: Array<{ id: CrmView; label: string; icon: typeof Users }> = [
   { id: "clients", label: "Clientes", icon: Users },
+  { id: "franchises", label: "Franquicias", icon: Store },
   { id: "payments", label: "Pagos", icon: Wallet },
   { id: "tickets", label: "Tickets", icon: Ticket },
   { id: "technicians", label: "Técnicos", icon: HardHat },

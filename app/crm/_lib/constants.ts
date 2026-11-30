@@ -13,6 +13,7 @@ export const CRM_NAV_ITEMS: Array<{
   { id: "history", label: "Historial" },
   { id: "quick-replies", label: "Respuestas rápidas" },
   { id: "clients", label: "Clientes" },
+  { id: "franchises", label: "Franquicias" },
   { id: "payments", label: "Pagos" },
   { id: "tickets", label: "Tickets" },
   { id: "technicians", label: "Técnicos" },

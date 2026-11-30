@@ -21,6 +21,7 @@ import { QuickRepliesView } from "../quick-replies/quick-replies-view";
 import { SettingsView } from "../settings/settings-view";
 import { PaymentsView } from "../payments/payments-view";
 import { TechniciansView } from "../technicians/technicians-view";
+import { FranchisesView } from "../franchises/franchises-view";
 import { FieldTicketsView } from "../tickets/field-tickets-view";
 import { useFieldTickets } from "../../_hooks/use-field-tickets";
 import {
@@ -328,6 +329,14 @@ export const CrmShell = () => {
                 onUpdateClient={crm.updateClient}
                 onDeleteClient={crm.deleteClient}
                 onClientsChanged={() => crm.loadData({ silent: true })}
+              />
+            ) : null}
+            {activeView === "franchises" &&
+            isViewAllowed("franchises", auth.agent, auth.organizationRole) &&
+            !auth.organization?.parent_organization_id ? (
+              <FranchisesView
+                organizationRole={auth.organizationRole}
+                onEnter={auth.switchOrganization}
               />
             ) : null}
             {activeView === "payments" && isViewAllowed("payments", auth.agent, auth.organizationRole) ? (

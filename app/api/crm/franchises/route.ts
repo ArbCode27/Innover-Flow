@@ -20,6 +20,7 @@ const franchiseSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(120),
   saeFranchiseName: z.string().trim().min(2).max(120),
+  status: z.enum(["active", "suspended"]).optional(),
 });
 
 const deleteSchema = z.object({
@@ -57,22 +58,89 @@ const requireRootAdmin = async (request: NextRequest) => {
   return { context, scope };
 };
 
+const countByOrganization = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  table: "clients" | "conversations" | "crm_payments",
+  ids: string[],
+  status?: string | string[],
+) => {
+  const pairs = await Promise.all(
+    ids.map(async (id) => {
+      let query = supabase
+        .from(table)
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", id);
+      if (Array.isArray(status)) query = query.in("status", status);
+      else if (status) query = query.eq("status", status);
+      const { count, error } = await query;
+      if (error) return [id, 0] as const;
+      return [id, count || 0] as const;
+    }),
+  );
+  return new Map(pairs);
+};
+
 export const GET = async (request: NextRequest) => {
   try {
     const context = await getCrmAuthContext(request);
     const franchiseId = request.nextUrl.searchParams.get("franchise");
+    const supabase = getSupabaseAdmin();
     const scope = await resolveOrganizationScope(
-      getSupabaseAdmin(),
+      supabase,
       context.organizationId,
       franchiseId,
     );
+    const ids = scope.franchises.map((item) => item.id);
+    if (!ids.length) {
+      return NextResponse.json({
+        ok: true,
+        schemaReady: scope.schemaReady,
+        isRoot: scope.isRoot,
+        isFranchise: scope.isFranchise,
+        saeFranchiseName: scope.saeFranchiseName,
+        franchises: [],
+        readOrganizationIds: scope.readOrganizationIds,
+      });
+    }
+
+    const [organizations, clientCounts, conversationCounts, paymentCounts, integrations] =
+      await Promise.all([
+        supabase.from("organizations").select("id, status").in("id", ids),
+        countByOrganization(supabase, "clients", ids),
+        countByOrganization(supabase, "conversations", ids, ["abierto", "proceso"]),
+        countByOrganization(supabase, "crm_payments", ids, "EN_PROCESO"),
+        supabase
+          .from("organization_integrations")
+          .select("organization_id, status")
+          .eq("provider", "sae")
+          .in("organization_id", ids),
+      ]);
+    if (organizations.error) throw organizations.error;
+
+    const statusById = new Map(
+      (organizations.data || []).map((row) => [String(row.id), String(row.status || "active")]),
+    );
+    const saeById = new Map(
+      (integrations.data || []).map((row) => [
+        String(row.organization_id),
+        row.status === "connected",
+      ]),
+    );
+
     return NextResponse.json({
       ok: true,
       schemaReady: scope.schemaReady,
       isRoot: scope.isRoot,
       isFranchise: scope.isFranchise,
       saeFranchiseName: scope.saeFranchiseName,
-      franchises: scope.franchises,
+      franchises: scope.franchises.map((item) => ({
+        ...item,
+        status: statusById.get(item.id) || "active",
+        clientCount: clientCounts.get(item.id) || 0,
+        openConversationCount: conversationCounts.get(item.id) || 0,
+        pendingPaymentCount: paymentCounts.get(item.id) || 0,
+        saeConnected: saeById.get(item.id) || false,
+      })),
       readOrganizationIds: scope.readOrganizationIds,
     });
   } catch (error) {
@@ -177,6 +245,7 @@ export const PATCH = async (request: NextRequest) => {
       .update({
         name: parsed.data.name,
         sae_franchise_name: parsed.data.saeFranchiseName,
+        ...(parsed.data.status ? { status: parsed.data.status } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", parsed.data.id)

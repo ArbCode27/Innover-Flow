@@ -18,6 +18,7 @@ import {
   Plus,
   Radio,
   Settings2,
+  Store,
   Tags,
   Ticket,
   Users,
@@ -81,6 +82,7 @@ const icons = {
   history: History,
   "quick-replies": MessageSquareQuote,
   clients: Users,
+  franchises: Store,
   payments: Wallet,
   tickets: Ticket,
   technicians: HardHat,
@@ -111,10 +113,15 @@ export const CrmSidebar = ({
   onSwitchOrganization,
   onCreateOrganization,
 }: CrmSidebarProps) => {
-  const visibleNavItems = useMemo(
-    () => getFilteredNavItems(agent, organizationRole),
-    [agent, organizationRole],
-  );
+  const visibleNavItems = useMemo(() => {
+    const items = getFilteredNavItems(agent, organizationRole);
+    const canManageFranchises =
+      !organization?.parent_organization_id &&
+      (organizationRole === "owner" || organizationRole === "admin");
+    return canManageFranchises
+      ? items
+      : items.filter((item) => item.id !== "franchises");
+  }, [agent, organization?.parent_organization_id, organizationRole]);
   const [isCreateOrgOpen, setIsCreateOrgOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
   const [isCreatingOrg, setIsCreatingOrg] = useState(false);

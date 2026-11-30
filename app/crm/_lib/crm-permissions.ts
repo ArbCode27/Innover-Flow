@@ -53,6 +53,7 @@ export const getAllowedViews = (
       "history",
       "quick-replies",
       "clients",
+      "franchises",
       "payments",
       "tickets",
       "technicians",
