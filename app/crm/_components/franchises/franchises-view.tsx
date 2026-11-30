@@ -29,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
+import { CRM_BADGE_TONES, CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
 import type { FranchiseOption, OrganizationRole } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
@@ -51,6 +51,9 @@ const emptyDraft = (): FranchiseDraft => ({
 
 const statusLabel = (status: FranchiseOption["status"]) =>
   status === "suspended" ? "Suspendida" : "Activa";
+
+const formatCount = (value: number | undefined) =>
+  (value || 0).toLocaleString("es-VE");
 
 export const FranchisesView = ({
   organizationRole,
@@ -98,9 +101,15 @@ export const FranchisesView = ({
 
   const visibleFranchises = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("es");
-    if (!term) return franchises;
-    return franchises.filter((item) =>
-      `${item.name} ${item.saeFranchiseName || ""}`.toLocaleLowerCase("es").includes(term),
+    const filtered = term
+      ? franchises.filter((item) =>
+          `${item.name} ${item.saeFranchiseName || ""}`.toLocaleLowerCase("es").includes(term),
+        )
+      : franchises;
+    return [...filtered].sort(
+      (left, right) =>
+        (right.clientCount || 0) - (left.clientCount || 0)
+        || left.name.localeCompare(right.name, "es"),
     );
   }, [franchises, search]);
 
@@ -195,7 +204,7 @@ export const FranchisesView = ({
             Franquicias
           </h2>
           <p className={`mt-1 text-sm ${CRM_SURFACES.textMuted}`}>
-            {franchises.length} franquicias · {clientTotal} clientes
+            {franchises.length} franquicias · {formatCount(clientTotal)} clientes en el padrón
           </p>
         </div>
         {canEdit ? (
@@ -219,14 +228,13 @@ export const FranchisesView = ({
 
       <div className={CRM_TABLE}>
         <div className="overflow-x-auto">
-          <Table className="min-w-[1080px]">
+          <Table>
             <TableHeader>
               <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
-                <TableHead className={CRM_SURFACES.textMuted}>Nombre</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>Nombre SAE</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>Clientes</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>Chats abiertos</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>Pagos en proceso</TableHead>
+                <TableHead className={CRM_SURFACES.textMuted}>Franquicia</TableHead>
+                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Clientes</TableHead>
+                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Chats</TableHead>
+                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Pagos</TableHead>
                 <TableHead className={CRM_SURFACES.textMuted}>SAE</TableHead>
                 <TableHead className={CRM_SURFACES.textMuted}>Estado</TableHead>
                 <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Acciones</TableHead>
@@ -236,27 +244,49 @@ export const FranchisesView = ({
               {visibleFranchises.length ? (
                 visibleFranchises.map((item) => (
                   <TableRow key={item.id} className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}>
-                    <TableCell className={`font-medium ${CRM_SURFACES.textPrimary}`}>{item.name}</TableCell>
-                    <TableCell className={CRM_SURFACES.textSecondary}>{item.saeFranchiseName || "—"}</TableCell>
-                    <TableCell className="tabular-nums">{item.clientCount || 0}</TableCell>
-                    <TableCell className="tabular-nums">{item.openConversationCount || 0}</TableCell>
-                    <TableCell className="tabular-nums">{item.pendingPaymentCount || 0}</TableCell>
                     <TableCell>
-                      <Badge variant="outline">
+                      <p className={`font-medium ${CRM_SURFACES.textPrimary}`}>{item.name}</p>
+                      <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                        SAE {item.saeFranchiseName || "sin nombre"}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <span className={`text-base font-semibold tabular-nums ${CRM_SURFACES.textPrimary}`}>
+                        {formatCount(item.clientCount)}
+                      </span>
+                    </TableCell>
+                    <TableCell className={`text-right tabular-nums ${CRM_SURFACES.textSecondary}`}>
+                      {formatCount(item.openConversationCount)}
+                    </TableCell>
+                    <TableCell className={`text-right tabular-nums ${CRM_SURFACES.textSecondary}`}>
+                      {formatCount(item.pendingPaymentCount)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={item.saeConnected ? CRM_BADGE_TONES.emerald : CRM_BADGE_TONES.amber}
+                      >
                         {item.saeConnected ? "Conectado" : "Sin credenciales"}
                       </Badge>
                     </TableCell>
-                    <TableCell>{statusLabel(item.status)}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={item.status === "suspended" ? CRM_BADGE_TONES.rose : CRM_BADGE_TONES.emerald}
+                      >
+                        {statusLabel(item.status)}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        <CrmButton type="button" size="sm" variant="ghost" aria-label={`Ver ${item.name}`} onClick={() => setDetail(item)}>
+                        <CrmButton type="button" size="sm" variant="secondary" onClick={() => setDetail(item)}>
                           Ver
                         </CrmButton>
                         {canEdit ? (
                           <CrmButton
                             type="button"
                             size="sm"
-                            variant="ghost"
+                            variant="secondary"
                             aria-label={`Editar ${item.name}`}
                             onClick={() =>
                               setDraft({
@@ -270,11 +300,23 @@ export const FranchisesView = ({
                             <Pencil className="size-4" aria-hidden="true" />
                           </CrmButton>
                         ) : null}
-                        <CrmButton type="button" size="sm" variant="ghost" aria-label={`Entrar a ${item.name}`} onClick={() => void handleEnter(item)}>
+                        <CrmButton
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Entrar a ${item.name}`}
+                          onClick={() => void handleEnter(item)}
+                        >
                           <LogIn className="size-4" aria-hidden="true" />
                         </CrmButton>
                         {canEdit ? (
-                          <CrmButton type="button" size="sm" variant="ghost" aria-label={`Eliminar ${item.name}`} onClick={() => setPendingDelete(item)}>
+                          <CrmButton
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Eliminar ${item.name}`}
+                            onClick={() => setPendingDelete(item)}
+                          >
                             <Trash2 className="size-4" aria-hidden="true" />
                           </CrmButton>
                         ) : null}
@@ -284,7 +326,7 @@ export const FranchisesView = ({
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={8} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
+                  <TableCell colSpan={7} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
                     {franchises.length ? "Ninguna franquicia coincide con la búsqueda." : "Todavía no hay franquicias."}
                   </TableCell>
                 </TableRow>
@@ -364,7 +406,7 @@ export const FranchisesView = ({
           <dl className={`grid grid-cols-2 gap-3 text-sm ${CRM_SURFACES.textSecondary}`}>
             <div>
               <dt className={CRM_SURFACES.textMuted}>Clientes</dt>
-              <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>{detail?.clientCount || 0}</dd>
+              <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>{formatCount(detail?.clientCount)}</dd>
             </div>
             <div>
               <dt className={CRM_SURFACES.textMuted}>Chats abiertos</dt>
@@ -399,7 +441,7 @@ export const FranchisesView = ({
           <DialogHeader>
             <DialogTitle>Eliminar {pendingDelete?.name}</DialogTitle>
             <DialogDescription>
-              Esta franquicia tiene {pendingDelete?.clientCount || 0} clientes. Al confirmar se eliminan también sus chats, tickets y pagos.
+              El padrón marca {formatCount(pendingDelete?.clientCount)} clientes de {pendingDelete?.name}. Eliminar quita la organización. Los clientes que todavía están en la principal no se borran.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

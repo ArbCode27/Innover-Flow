@@ -14,6 +14,7 @@ import {
   seedDefaultOrganizationData,
 } from "../_lib/organization-seed";
 import { readQueryError } from "../_lib/onu-directory";
+import { selectAllPages } from "../_lib/paged-select";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
 
 const franchiseSchema = z.object({
@@ -80,6 +81,43 @@ const countByOrganization = async (
   return new Map(pairs);
 };
 
+const sameFranchiseName = (left: string | null | undefined, right: string) =>
+  String(left || "").trim().localeCompare(right.trim(), "es", { sensitivity: "accent" }) === 0;
+
+const countClientsForFranchises = async (
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  parentOrganizationId: string,
+  franchises: Array<{ id: string; name: string; saeFranchiseName: string | null }>,
+) => {
+  const ids = franchises.map((item) => item.id);
+  const owned = await countByOrganization(supabase, "clients", ids);
+  let labeled: Array<{ organization_id: string; franquicia: string | null }> = [];
+  try {
+    labeled = await selectAllPages(async (from, to) => {
+      const result = await supabase
+        .from("clients")
+        .select("organization_id, franquicia")
+        .eq("organization_id", parentOrganizationId)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return {
+        data: result.data as Array<{ organization_id: string; franquicia: string | null }> | null,
+        error: result.error,
+      };
+    });
+  } catch (error) {
+    if (!readQueryError(error, "").includes("franquicia")) throw error;
+  }
+
+  const counts = new Map<string, number>();
+  for (const franchise of franchises) {
+    const name = franchise.saeFranchiseName || franchise.name;
+    const onParent = labeled.filter((row) => sameFranchiseName(row.franquicia, name)).length;
+    counts.set(franchise.id, onParent + (owned.get(franchise.id) || 0));
+  }
+  return counts;
+};
+
 export const GET = async (request: NextRequest) => {
   try {
     const context = await getCrmAuthContext(request);
@@ -106,7 +144,7 @@ export const GET = async (request: NextRequest) => {
     const [organizations, clientCounts, conversationCounts, paymentCounts, integrations] =
       await Promise.all([
         supabase.from("organizations").select("id, status").in("id", ids),
-        countByOrganization(supabase, "clients", ids),
+        countClientsForFranchises(supabase, context.organizationId, scope.franchises),
         countByOrganization(supabase, "conversations", ids, ["abierto", "proceso"]),
         countByOrganization(supabase, "crm_payments", ids, "EN_PROCESO"),
         supabase
