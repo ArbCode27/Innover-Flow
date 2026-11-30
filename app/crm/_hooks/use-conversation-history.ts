@@ -9,7 +9,11 @@ import {
 } from "../_lib/history-utils";
 import type { Agent, ConversationHistory, Label } from "../_lib/types";
 
-export const useConversationHistory = (agents: Agent[], labels: Label[]) => {
+export const useConversationHistory = (
+  agents: Agent[],
+  labels: Label[],
+  franchiseId?: string,
+) => {
   const [entries, setEntries] = useState<ConversationHistory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -29,7 +33,7 @@ export const useConversationHistory = (agents: Agent[], labels: Label[]) => {
     setIsLoading(true);
 
     try {
-      const data = await crmService.loadConversationHistory();
+      const data = await crmService.loadConversationHistory(franchiseId);
       setEntries(data);
     } catch (error) {
       console.error("Load conversation history:", error);
@@ -37,7 +41,7 @@ export const useConversationHistory = (agents: Agent[], labels: Label[]) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [franchiseId]);
 
   useEffect(() => {
     void loadHistory();

@@ -636,20 +636,34 @@ const emptyStatusCounts = (): CrmPaymentStatusCounts => ({
   ERROR: 0,
 });
 
+const restrictPayments = <Query extends { eq: (column: string, value: string) => Query; in: (column: string, values: string[]) => Query }>(
+  query: Query,
+  organizationId?: string | string[],
+) => {
+  if (Array.isArray(organizationId)) {
+    return query.in(
+      "organization_id",
+      organizationId.length ? organizationId : ["00000000-0000-0000-0000-000000000000"],
+    );
+  }
+  if (organizationId) return query.eq("organization_id", organizationId);
+  return query;
+};
+
 const fetchStatRows = async (
   supabase: SupabaseClient,
   filters: ListCrmPaymentsFilters,
-  organizationId?: string,
+  organizationId?: string | string[],
 ) => {
   const pageSize = 1000;
   const rows: Array<{ bank: string | null; amount: number | null; status: string }> = [];
   let from = 0;
 
   for (;;) {
-    let query = supabase.from("crm_payments").select("bank, receptor_bank, amount, status");
-    if (organizationId) {
-      query = query.eq("organization_id", organizationId);
-    }
+    const query = restrictPayments(
+      supabase.from("crm_payments").select("bank, receptor_bank, amount, status"),
+      organizationId,
+    );
     const filtered = applyListFilters(query, filters, {
       includeStatus: false,
       applyBank: false,
@@ -682,7 +696,7 @@ const fetchStatRows = async (
 export const listCrmPayments = async (
   supabase: SupabaseClient,
   filters: ListCrmPaymentsFilters,
-  organizationId?: string,
+  organizationId?: string | string[],
 ) => {
   const limit = Math.min(Math.max(filters.limit ?? 50, 1), 2000);
   const offset = Math.max(filters.offset ?? 0, 0);
@@ -690,25 +704,22 @@ export const listCrmPayments = async (
   const dateType =
     !search && filters.date_type === "approval" ? "approval" : "payment";
 
-  const listBaseQuery = supabase.from("crm_payments").select("*", { count: "exact" });
+  const listBaseQuery = restrictPayments(
+    supabase.from("crm_payments").select("*", { count: "exact" }),
+    organizationId,
+  );
   const listQuery = applyListFilters(
-    organizationId
-      ? listBaseQuery.eq("organization_id", organizationId)
-      : listBaseQuery,
+    listBaseQuery,
     filters,
     { includeStatus: true, applyBank: true },
   );
 
   const countQueries = CRM_PAYMENT_STATUSES.map((status) =>
     applyListFilters(
-      organizationId
-        ? supabase
-            .from("crm_payments")
-            .select("id", { count: "exact", head: true })
-            .eq("organization_id", organizationId)
-        : supabase
-            .from("crm_payments")
-            .select("id", { count: "exact", head: true }),
+      restrictPayments(
+        supabase.from("crm_payments").select("id", { count: "exact", head: true }),
+        organizationId,
+      ),
       { ...filters, status },
       { includeStatus: true, applyBank: true },
     ),
@@ -735,8 +746,9 @@ export const listCrmPayments = async (
     counts[status] = result?.error ? 0 : (result?.count ?? 0);
   });
 
-  const saeAccounts = organizationId
-    ? await listOrganizationSaeAccounts(supabase, organizationId, {
+  const saeOrganizationId = Array.isArray(organizationId) ? undefined : organizationId;
+  const saeAccounts = saeOrganizationId
+    ? await listOrganizationSaeAccounts(supabase, saeOrganizationId, {
         activeOnly: true,
       })
     : [];

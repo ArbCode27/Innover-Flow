@@ -33,6 +33,7 @@ import { AppearanceSettingsSection } from "./appearance-settings-section";
 import { useCrmAppearance } from "../shell/crm-appearance-provider";
 import type { AiRecoveryMessages } from "../../_lib/ai-recovery-messages";
 import type { CrmAccentId, CrmColorMode } from "../../_lib/crm-accents";
+import { FranchisesSettingsSection } from "./franchises-settings-section";
 import { OrganizationSettingsSection } from "./organization-settings-section";
 import { IntegrationsSettingsSection } from "./integrations-settings-section";
 import { PaymentMethodsSettingsSection } from "./payment-methods-settings-section";
@@ -249,6 +250,7 @@ export const SettingsView = ({
           organizationRole={organizationRole}
           onUpdated={onOrganizationUpdated}
         />
+        <FranchisesSettingsSection organizationRole={organizationRole} />
 
         <IntegrationsSettingsSection
           organization={organization}

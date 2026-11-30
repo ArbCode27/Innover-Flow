@@ -30,6 +30,7 @@ import {
 import { DashboardView } from "../dashboard/dashboard-view";
 import { IncidentsView } from "../incidents/incidents-view";
 import { NotificationsView } from "../notifications/notifications-view";
+import { FranchiseScopeBar } from "./franchise-scope-bar";
 import { CrmAppearanceHydrator } from "./crm-appearance-hydrator";
 import { CrmMobileNav, CrmSidebar } from "./crm-sidebar";
 import { parseCrmAccentId, type CrmAccentId, type CrmColorMode } from "../../_lib/crm-accents";
@@ -38,9 +39,60 @@ export const CrmShell = () => {
   const [activeView, setActiveView] = useState<CrmView>("dashboard");
   const auth = useCrmAuth();
   const crm = useCrmData(auth.agent);
+  const [franchiseId, setFranchiseId] = useState("all");
+  const selectedFranchiseId =
+    crm.scope?.isRoot && crm.scope.franchises.some((item) => item.id === franchiseId)
+      ? franchiseId
+      : "all";
+  const franchiseQuery = selectedFranchiseId === "all" ? undefined : selectedFranchiseId;
+  const scopedClients = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.clients.filter((client) => client.organization_id === franchiseQuery)
+        : crm.clients,
+    [crm.clients, franchiseQuery],
+  );
+  const scopedTickets = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.tickets.filter((ticket) => ticket.organization_id === franchiseQuery)
+        : crm.tickets,
+    [crm.tickets, franchiseQuery],
+  );
+  const scopedConversations = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.conversations.filter((conversation) => conversation.organization_id === franchiseQuery)
+        : crm.conversations,
+    [crm.conversations, franchiseQuery],
+  );
+  const scopedFilteredConversations = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.filteredConversations.filter((conversation) => conversation.organization_id === franchiseQuery)
+        : crm.filteredConversations,
+    [crm.filteredConversations, franchiseQuery],
+  );
+  const scopedMyAssigned = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.myAssignedConversations.filter((conversation) => conversation.organization_id === franchiseQuery)
+        : crm.myAssignedConversations,
+    [crm.myAssignedConversations, franchiseQuery],
+  );
+  const scopedFilteredMyAssigned = useMemo(
+    () =>
+      franchiseQuery
+        ? crm.filteredMyAssignedConversations.filter(
+            (conversation) => conversation.organization_id === franchiseQuery,
+          )
+        : crm.filteredMyAssignedConversations,
+    [crm.filteredMyAssignedConversations, franchiseQuery],
+  );
   const fieldTickets = useFieldTickets(
     Boolean(auth.agent),
     auth.agent?.organization_id,
+    franchiseQuery,
   );
   const openTicketConversationIds = useMemo(() => {
     const ids = new Set<number>();
@@ -133,6 +185,13 @@ export const CrmShell = () => {
         className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
           shouldHideMobileNav ? "pb-0" : "pb-24"
         } md:pb-0`}>
+        {crm.scope?.isRoot && crm.scope.franchises.length ? (
+          <FranchiseScopeBar
+            franchises={crm.scope.franchises}
+            value={selectedFranchiseId}
+            onChange={setFranchiseId}
+          />
+        ) : null}
         {crm.isLoading ? (
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             <LoadingState label="Conectando con Supabase..." />
@@ -140,13 +199,16 @@ export const CrmShell = () => {
         ) : (
           <>
             {activeView === "dashboard" && isViewAllowed("dashboard", auth.agent, auth.organizationRole) ? (
-              <DashboardView organization={auth.organization} />
+              <DashboardView
+                organization={auth.organization}
+                franchiseOrganizationId={franchiseQuery}
+              />
             ) : null}
             {activeView === "conversations" && isViewAllowed("conversations", auth.agent, auth.organizationRole) ? (
               <ConversationsView
                 currentAgent={auth.agent}
-                conversations={crm.conversations}
-                filteredConversations={crm.filteredConversations}
+                conversations={scopedConversations}
+                filteredConversations={scopedFilteredConversations}
                 clientsById={crm.clientsById}
                 labelsById={crm.labelsById}
                 labels={crm.labels}
@@ -199,8 +261,8 @@ export const CrmShell = () => {
             {activeView === "my-conversations" && isViewAllowed("my-conversations", auth.agent, auth.organizationRole) ? (
               <MyConversationsView
                 currentAgent={auth.agent}
-                assignedConversations={crm.myAssignedConversations}
-                filteredConversations={crm.filteredMyAssignedConversations}
+                assignedConversations={scopedMyAssigned}
+                filteredConversations={scopedFilteredMyAssigned}
                 clientsById={crm.clientsById}
                 labelsById={crm.labelsById}
                 labels={crm.labels}
@@ -254,13 +316,14 @@ export const CrmShell = () => {
                 currentAgent={auth.agent}
                 agents={crm.agents}
                 labels={crm.labels}
+                franchiseOrganizationId={franchiseQuery}
                 onOpenSettingsView={handleSelectView}
               />
             ) : null}
             {activeView === "clients" && isViewAllowed("clients", auth.agent, auth.organizationRole) ? (
               <ClientsView
-                clients={crm.clients}
-                tickets={crm.tickets}
+                clients={scopedClients}
+                tickets={scopedTickets}
                 onCreateClient={crm.createClient}
                 onUpdateClient={crm.updateClient}
                 onDeleteClient={crm.deleteClient}
@@ -270,6 +333,7 @@ export const CrmShell = () => {
             {activeView === "payments" && isViewAllowed("payments", auth.agent, auth.organizationRole) ? (
               <PaymentsView
                 currentAgent={auth.agent}
+                franchiseOrganizationId={franchiseQuery}
                 onPaymentReviewed={async ({
                   conversationId,
                   agentId,
@@ -311,7 +375,10 @@ export const CrmShell = () => {
             ) : null}
             {activeView === "technicians" &&
             isViewAllowed("technicians", auth.agent, auth.organizationRole) ? (
-              <TechniciansView organizationRole={auth.organizationRole} />
+              <TechniciansView
+                organizationRole={auth.organizationRole}
+                franchiseOrganizationId={franchiseQuery}
+              />
             ) : null}
             {activeView === "tickets" && isViewAllowed("tickets", auth.agent, auth.organizationRole) ? (
               <FieldTicketsView
@@ -334,7 +401,7 @@ export const CrmShell = () => {
                 resolveConversationId={(ticket) =>
                   resolveTicketConversationId(ticket, crm.conversations)
                 }
-                clients={crm.clients}
+                clients={scopedClients}
               />
             ) : null}
             {activeView === "notifications" &&

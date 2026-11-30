@@ -14,6 +14,7 @@ interface HistoryViewProps {
   currentAgent?: Agent | null;
   agents: Agent[];
   labels: Label[];
+  franchiseOrganizationId?: string;
   onOpenSettingsView: (view: CrmView) => void;
 }
 
@@ -21,9 +22,10 @@ export const HistoryView = ({
   currentAgent,
   agents,
   labels,
+  franchiseOrganizationId,
   onOpenSettingsView,
 }: HistoryViewProps) => {
-  const history = useConversationHistory(agents, labels);
+  const history = useConversationHistory(agents, labels, franchiseOrganizationId);
 
   const selectedLabels =
     history.selectedEntry?.label_ids

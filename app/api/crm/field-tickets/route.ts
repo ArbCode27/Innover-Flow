@@ -3,6 +3,7 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "@/app/api/crm/_lib/crm-auth-context";
+import { OrganizationScopeError, resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import {
   bulkFieldTicketsSchema,
@@ -15,7 +16,7 @@ import {
 } from "@/app/api/crm/_lib/field-tickets";
 
 const jsonError = (error: unknown) => {
-  if (error instanceof CrmAuthError) {
+  if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   if (error instanceof FieldTicketError) {
@@ -34,9 +35,14 @@ const jsonError = (error: unknown) => {
 export const GET = async (request: NextRequest) => {
   try {
     const context = await getCrmAuthContext(request);
-    const tickets = await listFieldTickets(
+    const scope = await resolveOrganizationScope(
       getSupabaseAdmin(),
       context.organizationId,
+      request.nextUrl.searchParams.get("franchise"),
+    );
+    const tickets = await listFieldTickets(
+      getSupabaseAdmin(),
+      scope.readOrganizationIds,
     );
     return NextResponse.json({ data: tickets });
   } catch (error) {

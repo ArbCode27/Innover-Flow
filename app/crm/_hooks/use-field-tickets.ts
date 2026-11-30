@@ -38,7 +38,11 @@ const parseError = async (response: Response) => {
   return error;
 };
 
-export const useFieldTickets = (enabled: boolean, organizationId?: string) => {
+export const useFieldTickets = (
+  enabled: boolean,
+  organizationId?: string,
+  franchiseId?: string,
+) => {
   const [tickets, setTickets] = useState<FieldTicket[]>([]);
   const [technicians, setTechnicians] = useState<Technician[]>([]);
   const [categories, setCategories] = useState<TicketCategory[]>([]);
@@ -49,9 +53,10 @@ export const useFieldTickets = (enabled: boolean, organizationId?: string) => {
     if (!enabled) return;
     setIsLoading(true);
     try {
+      const franchiseQuery = franchiseId ? `?franchise=${encodeURIComponent(franchiseId)}` : "";
       const [ticketsRes, techniciansRes, categoriesRes] = await Promise.all([
-        fetch("/api/crm/field-tickets"),
-        fetch("/api/crm/technicians"),
+        fetch(`/api/crm/field-tickets${franchiseQuery}`),
+        fetch(`/api/crm/technicians${franchiseQuery}`),
         fetch("/api/crm/ticket-categories"),
       ]);
       if (!ticketsRes.ok) throw await parseError(ticketsRes);
@@ -75,7 +80,7 @@ export const useFieldTickets = (enabled: boolean, organizationId?: string) => {
     } finally {
       setIsLoading(false);
     }
-  }, [enabled]);
+  }, [enabled, franchiseId]);
 
   useEffect(() => {
     void refresh();

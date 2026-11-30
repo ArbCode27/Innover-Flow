@@ -332,12 +332,14 @@ const SaeCard = ({
   integration,
   canEdit,
   isImporting,
+  isFranchise,
   onChanged,
   onImportClients,
 }: {
   integration: OrganizationIntegration;
   canEdit: boolean;
   isImporting: boolean;
+  isFranchise: boolean;
   onChanged: (integration: OrganizationIntegration) => void;
   onImportClients: (provider: "wispro" | "sae", franchise?: string | null) => void;
 }) => {
@@ -438,12 +440,17 @@ const SaeCard = ({
     setFranchiseTyped("");
     setFranchiseOpen(true);
     setLoadingFranchises(true);
-    void fetch("/api/crm/clients/franchises", { cache: "no-store" })
+    void fetch("/api/crm/franchises", { cache: "no-store" })
       .then(async (response) => {
         const payload = (await response.json()) as {
-          franchises?: Array<{ name: string; count: number }>;
+          franchises?: Array<{ name: string; saeFranchiseName: string | null }>;
         };
-        setFranchiseOptions(payload.franchises || []);
+        setFranchiseOptions(
+          (payload.franchises || []).map((item) => ({
+            name: item.saeFranchiseName || item.name,
+            count: 0,
+          })),
+        );
       })
       .catch(() => setFranchiseOptions([]))
       .finally(() => setLoadingFranchises(false));
@@ -597,16 +604,17 @@ const SaeCard = ({
                 size="sm"
                 variant="secondary"
                 disabled={!canEdit || isImporting}
-                onClick={handleOpenFranchiseImport}
+                onClick={isFranchise ? () => onImportClients("sae") : handleOpenFranchiseImport}
               >
                 {isImporting ? "Importando…" : "Importar clientes"}
               </CrmButton>
+              {isFranchise ? null : (
               <Dialog open={franchiseOpen} onOpenChange={setFranchiseOpen}>
                 <DialogContent className="sm:max-w-md">
                   <DialogHeader>
                     <DialogTitle>Importar clientes de SAE</DialogTitle>
                     <DialogDescription>
-                      Elige una franquicia para traer solo sus abonados, o importa el padrón completo.
+                      Elige una franquicia para guardar sus abonados en esa organización. Si eliges todas, cada abonado entra en la franquicia que le corresponde.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-2">
@@ -621,7 +629,7 @@ const SaeCard = ({
                         </SelectItem>
                         {franchiseOptions.map((item) => (
                           <SelectItem key={item.name} value={item.name} className={CRM_MENU_ITEM}>
-                            {item.name} ({item.count})
+                            {item.count > 0 ? `${item.name} (${item.count})` : item.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -652,6 +660,7 @@ const SaeCard = ({
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
+              )}
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <CrmButton size="sm" variant="ghost" disabled={!canEdit}>
@@ -1218,6 +1227,7 @@ export const IntegrationsSettingsSection = ({
           integration={integrations.sae}
           canEdit={canEdit}
           isImporting={clientImport?.status === "running"}
+          isFranchise={Boolean(organization?.parent_organization_id)}
           onChanged={handleChanged}
           onImportClients={handleImportClients}
         />

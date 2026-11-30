@@ -25,8 +25,24 @@ export interface Organization {
   timezone: string;
   currency: string;
   status: "active" | "suspended" | "inactive";
+  parent_organization_id?: string | null;
+  sae_franchise_name?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface FranchiseOption {
+  id: string;
+  name: string;
+  saeFranchiseName: string | null;
+}
+
+export interface OrganizationReadScope {
+  schemaReady: boolean;
+  isRoot: boolean;
+  isFranchise: boolean;
+  saeFranchiseName: string | null;
+  franchises: FranchiseOption[];
 }
 
 export interface OrganizationAccess extends Organization {
@@ -356,6 +372,7 @@ export interface CrmData {
   quickReplies: QuickReply[];
   tickets: Ticket[];
   settings: CrmSettings;
+  scope?: OrganizationReadScope;
 }
 
 export interface CreateClientOnuInput {

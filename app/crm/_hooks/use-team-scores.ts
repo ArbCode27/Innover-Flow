@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DashboardPayload } from "../_lib/types";
 import { topPerformerByRole, type FieldTeamRow, type OfficeTeamRow, type TeamRow } from "@/lib/scoring";
 
-export const useTeamScores = (periodDays: number) => {
+export const useTeamScores = (periodDays: number, franchiseId?: string) => {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +18,7 @@ export const useTeamScores = (periodDays: number) => {
       from: from.toISOString().slice(0, 10),
       to: to.toISOString().slice(0, 10),
     });
+    if (franchiseId) params.set("franchise", franchiseId);
     setIsLoading(true);
     setError(null);
     fetch(`/api/crm/dashboard?${params}`, {
@@ -41,7 +42,7 @@ export const useTeamScores = (periodDays: number) => {
       })
       .finally(() => setIsLoading(false));
     return () => controller.abort();
-  }, [periodDays, reloadKey]);
+  }, [periodDays, reloadKey, franchiseId]);
 
   const team: TeamRow[] = data?.team ?? [];
   const topOffice = useMemo((): OfficeTeamRow | null => {

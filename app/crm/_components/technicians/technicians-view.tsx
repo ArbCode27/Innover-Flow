@@ -17,9 +17,13 @@ import { TechniciansTable } from "./technicians-table";
 
 interface TechniciansViewProps {
   organizationRole: OrganizationRole | null;
+  franchiseOrganizationId?: string;
 }
 
-export const TechniciansView = ({ organizationRole }: TechniciansViewProps) => {
+export const TechniciansView = ({
+  organizationRole,
+  franchiseOrganizationId,
+}: TechniciansViewProps) => {
   const canEdit =
     organizationRole === "owner" || organizationRole === "admin";
 
@@ -41,7 +45,9 @@ export const TechniciansView = ({ organizationRole }: TechniciansViewProps) => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const response = await fetch("/api/crm/technicians?source=local", {
+      const params = new URLSearchParams({ source: "local" });
+      if (franchiseOrganizationId) params.set("franchise", franchiseOrganizationId);
+      const response = await fetch(`/api/crm/technicians?${params.toString()}`, {
         cache: "no-store",
       });
       const payload = (await response.json()) as {
@@ -64,7 +70,7 @@ export const TechniciansView = ({ organizationRole }: TechniciansViewProps) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [franchiseOrganizationId]);
 
   useEffect(() => {
     void loadTechnicians();

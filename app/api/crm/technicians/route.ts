@@ -5,6 +5,7 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "@/app/api/crm/_lib/crm-auth-context";
+import { OrganizationScopeError, resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import {
   listTechnicians,
@@ -50,7 +51,7 @@ const technicianBodySchema = z.object({
 });
 
 const handleError = (error: unknown) => {
-  if (error instanceof CrmAuthError) {
+  if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   if (error instanceof z.ZodError) {
@@ -92,8 +93,16 @@ export const GET = async (request: NextRequest) => {
       request.nextUrl.searchParams.get("source") === "local" ||
       request.nextUrl.searchParams.get("local") === "1";
 
-    const technicians = await listTechnicians(supabase, context.organizationId);
-    if (technicians.length || localOnly) {
+    const scope = await resolveOrganizationScope(
+      supabase,
+      context.organizationId,
+      request.nextUrl.searchParams.get("franchise"),
+    );
+    const technicians = await listTechnicians(supabase, scope.readOrganizationIds);
+    const viewingGroup =
+      scope.readOrganizationIds.length !== 1
+      || scope.readOrganizationIds[0] !== context.organizationId;
+    if (technicians.length || localOnly || viewingGroup) {
       return NextResponse.json({
         data: technicians,
         can_edit: canManageOrganization(context),

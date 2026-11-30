@@ -345,8 +345,9 @@ export const crmService = {
     return payload.historyId;
   },
 
-  async loadConversationHistory(): Promise<ConversationHistory[]> {
-    const response = await fetch("/api/crm/conversations/history");
+  async loadConversationHistory(franchiseId?: string): Promise<ConversationHistory[]> {
+    const params = franchiseId ? `?franchise=${encodeURIComponent(franchiseId)}` : "";
+    const response = await fetch(`/api/crm/conversations/history${params}`);
 
     const payload = (await response.json()) as {
       entries?: ConversationHistory[];

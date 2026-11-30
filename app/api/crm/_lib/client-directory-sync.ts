@@ -414,13 +414,34 @@ const sameFranchise = (value: string | null | undefined, wanted: string) =>
     .trim()
     .localeCompare(wanted, "es", { sensitivity: "accent" }) === 0;
 
+const franchiseKey = (value: string | null | undefined) =>
+  String(value || "").trim().toLocaleLowerCase("es");
+
+const loadFranchiseTargets = async (supabase: SupabaseClient, parentOrganizationId: string) => {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("id, sae_franchise_name")
+    .eq("parent_organization_id", parentOrganizationId);
+  if (error) {
+    if (readQueryError(error, "").includes("parent_organization_id")) return new Map<string, string>();
+    throw new Error(readQueryError(error, "No se pudieron leer las franquicias"));
+  }
+  const targets = new Map<string, string>();
+  for (const row of data || []) {
+    const key = franchiseKey(String(row.sae_franchise_name || ""));
+    if (key) targets.set(key, String(row.id));
+  }
+  return targets;
+};
+
 const syncSaePage = async (
   supabase: SupabaseClient,
   organizationId: string,
   cursor: string | null,
   franchise: string | null,
+  credentialsOrganizationId: string,
 ): Promise<DirectorySyncResult> => {
-  const config = await getOrganizationSaeConfig(organizationId);
+  const config = await getOrganizationSaeConfig(credentialsOrganizationId);
   const keepSaeId = await clientColumnAvailable(supabase, "sae_abonado_id");
   const keepFranquicia = await clientColumnAvailable(supabase, "franquicia");
   const saeCursor = cursor && cursor !== "start" ? cursor : null;
@@ -463,18 +484,32 @@ const syncSaePage = async (
     saeAbonadoId: keepSaeId ? abonado.abonadoId?.trim() || null : null,
     franquicia: keepFranquicia ? abonado.franquiciaNombre?.trim() || null : null,
   }));
-  const index = await loadMatches(
-    supabase,
-    organizationId,
-    {
-      wisproIds: [],
-      cedulas: incoming.map((client) => cedulaDigits(client.cedula)),
-      saeIds: incoming.map((client) => client.saeAbonadoId || ""),
-    },
-    { sae: keepSaeId, franquicia: keepFranquicia },
-  );
+  const targets = franchise
+    ? new Map<string, string>()
+    : await loadFranchiseTargets(supabase, credentialsOrganizationId);
+  const groups = new Map<string, typeof incoming>();
   for (const client of incoming) {
-    await applyClient(supabase, organizationId, index, client, counts);
+    const targetId = franchise
+      ? organizationId
+      : targets.get(franchiseKey(client.franquicia)) || organizationId;
+    const group = groups.get(targetId) || [];
+    group.push(client);
+    groups.set(targetId, group);
+  }
+  for (const [targetId, group] of groups) {
+    const index = await loadMatches(
+      supabase,
+      targetId,
+      {
+        wisproIds: [],
+        cedulas: group.map((client) => cedulaDigits(client.cedula)),
+        saeIds: group.map((client) => client.saeAbonadoId || ""),
+      },
+      { sae: keepSaeId, franquicia: keepFranquicia },
+    );
+    for (const client of group) {
+      await applyClient(supabase, targetId, index, client, counts);
+    }
   }
   counts.errors = counts.errors.slice(0, 12);
   return counts;
@@ -487,12 +522,19 @@ export const syncClientDirectoryPage = async (
   cursor: string | null,
   runId: number | null = null,
   franchise: string | null = null,
+  credentialsOrganizationId: string = organizationId,
 ) => {
   const run = await openSyncRun(supabase, organizationId, provider, runId);
   const counts =
     provider === "wispro"
       ? await syncWisproPage(supabase, organizationId, cursor)
-      : await syncSaePage(supabase, organizationId, cursor, franchise);
+      : await syncSaePage(
+          supabase,
+          organizationId,
+          cursor,
+          franchise,
+          credentialsOrganizationId,
+        );
   counts.runId = run?.id ?? null;
   await saveSyncRun(supabase, run, counts);
   return counts;

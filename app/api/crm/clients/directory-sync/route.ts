@@ -3,6 +3,10 @@ import { z } from "zod";
 import { syncClientDirectoryPage } from "@/app/api/crm/_lib/client-directory-sync";
 import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import {
+  OrganizationScopeError,
+  resolveSaeImportTarget,
+} from "../../_lib/organization-scope";
+import {
   canManageOrganization,
   CrmAuthError,
   getCrmAuthContext,
@@ -38,9 +42,20 @@ export const POST = async (request: NextRequest) => {
     }
 
     const supabase = getSupabaseAdmin();
+    const target = parsed.data.provider === "sae"
+      ? await resolveSaeImportTarget(
+          supabase,
+          context.organizationId,
+          parsed.data.franchise,
+        )
+      : {
+          writeOrganizationId: context.organizationId,
+          credentialsOrganizationId: context.organizationId,
+          franchise: null,
+        };
     const connected = await isIntegrationConnected(
       supabase,
-      context.organizationId,
+      target.credentialsOrganizationId,
       parsed.data.provider,
     );
     if (!connected) {
@@ -52,15 +67,16 @@ export const POST = async (request: NextRequest) => {
 
     const result = await syncClientDirectoryPage(
       supabase,
-      context.organizationId,
+      target.writeOrganizationId,
       parsed.data.provider,
       parsed.data.cursor || null,
       parsed.data.runId ?? null,
-      parsed.data.provider === "sae" ? parsed.data.franchise || null : null,
+      target.franchise,
+      target.credentialsOrganizationId,
     );
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    if (error instanceof CrmAuthError) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
       return NextResponse.json(
         { ok: false, error: error.message },
         { status: error.status },

@@ -26,7 +26,8 @@ import {
   searchWisproByCedula,
   withOrganizationWispro,
 } from "@/app/api/crm/_lib/wispro-api";
-import { getCrmAuthContext } from "@/app/api/crm/_lib/crm-auth-context";
+import { CrmAuthError, getCrmAuthContext } from "@/app/api/crm/_lib/crm-auth-context";
+import { OrganizationScopeError, resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import { resolveApprovePayment } from "@/app/api/crm/_lib/wispro-invoice-match";
 import { getCrmSettings } from "@/app/api/crm/_lib/crm-settings";
 import {
@@ -238,6 +239,7 @@ const listQuerySchema = z.object({
   q: optionalText,
   limit: z.coerce.number().int().min(1).max(2000).optional(),
   offset: z.coerce.number().int().min(0).optional(),
+  franchise: z.preprocess(emptyToUndefined, z.string().uuid().optional()),
 });
 
 const patchSchema = z.object({
@@ -288,10 +290,15 @@ export async function GET(req: NextRequest) {
     listFilters = parsed.data;
     const context = await getCrmAuthContext(req);
     const supabase = getServiceClient();
+    const scope = await resolveOrganizationScope(
+      supabase,
+      context.organizationId,
+      parsed.data.franchise,
+    );
     const result = await listCrmPayments(
       supabase,
       listFilters,
-      context.organizationId,
+      scope.readOrganizationIds,
     );
     const payments = await withOrganizationWispro(
       context.organizationId,
@@ -329,6 +336,9 @@ export async function GET(req: NextRequest) {
       sae_connected: saeConnected,
     });
   } catch (error) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+    }
     if (error instanceof Error && error.message.startsWith("Missing environment")) {
       return NextResponse.json(
         { ok: false, error: "Supabase no está configurado en el servidor" },

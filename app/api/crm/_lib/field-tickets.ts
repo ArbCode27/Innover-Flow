@@ -172,7 +172,7 @@ const withCategoryName = (
 
 const attachCategories = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationId: string | string[],
   tickets: FieldTicket[],
 ): Promise<FieldTicket[]> => {
   const ids = [
@@ -184,11 +184,13 @@ const attachCategories = async (
   ];
   if (!ids.length) return tickets;
 
-  const { data, error } = await supabase
+  const categoryQuery = supabase
     .from("ticket_categories")
     .select("id, organization_id, name, slug, kind, sort_order, is_active")
-    .eq("organization_id", organizationId)
     .in("id", ids);
+  const { data, error } = await (Array.isArray(organizationId)
+    ? categoryQuery.in("organization_id", organizationId)
+    : categoryQuery.eq("organization_id", organizationId));
   if (error) throw error;
 
   const byId = new Map(
@@ -237,13 +239,13 @@ const resolveGeo = (input: {
 
 export const listTechnicians = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationId: string | string[],
 ) => {
-  const { data, error } = await supabase
-    .from("technicians")
-    .select("*")
-    .eq("organization_id", organizationId)
-    .order("name");
+  const technicianQuery = supabase.from("technicians").select("*");
+  const { data, error } = await (Array.isArray(organizationId)
+    ? technicianQuery.in("organization_id", organizationId)
+    : technicianQuery.eq("organization_id", organizationId)
+  ).order("name");
   if (error) throw error;
   return (data || []).map(mapTechnician);
 };
@@ -497,13 +499,13 @@ export const getFieldTicketForClient = async (
 
 export const listFieldTickets = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationId: string | string[],
 ) => {
-  const { data, error } = await supabase
-    .from("field_tickets")
-    .select(LIST_COLUMNS)
-    .eq("organization_id", organizationId)
-    .order("created_at", { ascending: false });
+  const ticketQuery = supabase.from("field_tickets").select(LIST_COLUMNS);
+  const { data, error } = await (Array.isArray(organizationId)
+    ? ticketQuery.in("organization_id", organizationId)
+    : ticketQuery.eq("organization_id", organizationId)
+  ).order("created_at", { ascending: false });
   if (error) throw error;
   return attachCategories(
     supabase,

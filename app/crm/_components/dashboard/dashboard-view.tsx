@@ -75,12 +75,15 @@ const MetricCard = ({
 
 export const DashboardView = ({
   organization,
+  franchiseOrganizationId,
 }: {
   organization: Organization | null;
+  franchiseOrganizationId?: string;
 }) => {
   const [days, setDays] = useState("30");
   const { data, team, topOffice, topField, isLoading, error, reload } = useTeamScores(
     Number(days),
+    franchiseOrganizationId,
   );
 
   const chartPoints = useMemo(() => {

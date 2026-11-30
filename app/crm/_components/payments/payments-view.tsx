@@ -71,12 +71,14 @@ interface PaymentsViewProps {
   onOpenClientChat?: (conversationId: number) => void;
   /** After approve/reject: sync inbox assignment locally (no full CRM reload). */
   onPaymentReviewed?: (payload: PaymentReviewedPayload) => void | Promise<void>;
+  franchiseOrganizationId?: string;
 }
 
 export const PaymentsView = ({
   currentAgent,
   onOpenClientChat,
   onPaymentReviewed,
+  franchiseOrganizationId,
 }: PaymentsViewProps) => {
   const canReviewPayments =
     currentAgent?.role === "admin" || currentAgent?.department !== "soporte";
@@ -140,6 +142,7 @@ export const PaymentsView = ({
         }
         if (status !== "all") params.set("status", status);
         if (bank !== "all") params.set("bank", bank);
+        if (franchiseOrganizationId) params.set("franchise", franchiseOrganizationId);
         params.set("limit", String(PAGE_SIZE));
         params.set("offset", String((Math.max(page, 1) - 1) * PAGE_SIZE));
 
@@ -189,7 +192,7 @@ export const PaymentsView = ({
         }
       }
     },
-    [bank, dateRange.from, dateRange.to, dateType, debouncedSearch, page, status],
+    [bank, dateRange.from, dateRange.to, dateType, debouncedSearch, franchiseOrganizationId, page, status],
   );
 
   useEffect(() => {

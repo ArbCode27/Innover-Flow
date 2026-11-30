@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { normalizeConversationHistoryEntry } from "@/app/crm/_lib/conversation-history-utils";
 import type { ConversationHistory } from "@/app/crm/_lib/types";
-import { getCrmAuthContext } from "../../_lib/crm-auth-context";
+import { CrmAuthError, getCrmAuthContext } from "../../_lib/crm-auth-context";
+import { OrganizationScopeError, resolveOrganizationScope } from "../../_lib/organization-scope";
 
 const getServerEnv = (key: string) => {
   const value = process.env[key];
@@ -22,10 +23,15 @@ export async function GET(request: NextRequest) {
       getServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
     );
 
+    const scope = await resolveOrganizationScope(
+      supabase,
+      context.organizationId,
+      request.nextUrl.searchParams.get("franchise"),
+    );
     let query = supabase
       .from("conversation_history")
       .select("*, history_messages(*)")
-      .eq("organization_id", context.organizationId);
+      .in("organization_id", scope.readOrganizationIds);
     if (context.organizationRole === "advisor") {
       query = query.eq("agent_id", context.agentId);
     }
@@ -50,6 +56,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ entries });
   } catch (error) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     if (error instanceof Error && error.message.startsWith("Missing environment")) {
       console.error(error.message);
       return NextResponse.json(

@@ -20,8 +20,13 @@ import { parseAiRecoveryMessages } from "@/app/crm/_lib/ai-recovery-messages";
 import { mapWisproToClientFields } from "@/app/crm/_lib/wispro-client-fields";
 import {
   canManageOrganization,
+  CrmAuthError,
   getCrmAuthContext,
 } from "../_lib/crm-auth-context";
+import {
+  OrganizationScopeError,
+  resolveOrganizationScope,
+} from "../_lib/organization-scope";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
 import {
   fetchInvoicingForWisproClientId,
@@ -178,6 +183,8 @@ export const GET = async (request: NextRequest) => {
     const context = await getCrmAuthContext(request);
     const supabase = getSupabaseAdmin();
     const resource = request.nextUrl.searchParams.get("resource") || "bootstrap";
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
+    const readOrganizationIds = scope.readOrganizationIds;
 
     if (resource === "messages") {
       const conversationId = Number(
@@ -189,7 +196,7 @@ export const GET = async (request: NextRequest) => {
       const { data: conversation } = await supabase
         .from("conversations")
         .select("agent_id")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .eq("id", conversationId)
         .maybeSingle();
       if (
@@ -203,7 +210,7 @@ export const GET = async (request: NextRequest) => {
       const { data, error } = await supabase
         .from("messages")
         .select("*")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .eq("conversation_id", conversationId)
         .order("created_at");
       if (error) throw error;
@@ -215,7 +222,7 @@ export const GET = async (request: NextRequest) => {
       const { data, error } = await supabase
         .from("clients")
         .select("*")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .eq("id", clientId)
         .maybeSingle();
       if (error) throw error;
@@ -257,7 +264,7 @@ export const GET = async (request: NextRequest) => {
         supabase
           .from("clients")
           .select("*")
-          .eq("organization_id", context.organizationId)
+          .in("organization_id", readOrganizationIds)
           .order("id", { ascending: true })
           .range(from, to),
       ),
@@ -265,12 +272,12 @@ export const GET = async (request: NextRequest) => {
         supabase
           .from("tickets")
           .select("*")
-          .eq("organization_id", context.organizationId)
+          .in("organization_id", readOrganizationIds)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to),
       ),
-      supabase.from("conversations").select("*").eq("organization_id", context.organizationId).order("updated_at", { ascending: false }),
+      supabase.from("conversations").select("*").in("organization_id", readOrganizationIds).order("updated_at", { ascending: false }),
       supabase
         .from("agents")
         .select("id, organization_id, name, email, role, department, status, initials, avatar_color, avatar_bg, max_conversations, ui_accent, ui_mode, created_at, updated_at")
@@ -327,12 +334,22 @@ export const GET = async (request: NextRequest) => {
           department: row.department || "soporte",
         })),
         quickReplies: quickReplies.data || [],
+        scope: {
+          schemaReady: scope.schemaReady,
+          isRoot: scope.isRoot,
+          isFranchise: scope.isFranchise,
+          saeFranchiseName: scope.saeFranchiseName,
+          franchises: scope.franchises,
+        },
         settings: mapSettings(
           (settings.data as Record<string, unknown> | null) || null,
         ),
       },
     });
   } catch (error) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("[CRM_DATA] load_failed", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "No se pudo cargar" },

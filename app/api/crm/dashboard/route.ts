@@ -4,6 +4,7 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "../_lib/crm-auth-context";
+import { OrganizationScopeError, resolveOrganizationScope } from "../_lib/organization-scope";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
 import {
   assignRoleRanks,
@@ -66,6 +67,12 @@ export const GET = async (request: NextRequest) => {
     const context = await getCrmAuthContext(request);
     const { from, to, fromMs, toMs } = parseDateRange(request);
     const supabase = getSupabaseAdmin();
+    const scope = await resolveOrganizationScope(
+      supabase,
+      context.organizationId,
+      request.nextUrl.searchParams.get("franchise"),
+    );
+    const readOrganizationIds = scope.readOrganizationIds;
     const canViewTeam = canViewOrganizationMetrics(context);
     const lookback = new Date(fromMs - RECURRENCE_LOOKBACK_MS).toISOString();
 
@@ -82,42 +89,42 @@ export const GET = async (request: NextRequest) => {
       supabase
         .from("organization_members")
         .select("agent_id, agents(*)")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .eq("status", "active"),
       supabase
         .from("conversations")
         .select("id, agent_id, status, human_mode, created_at, updated_at")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("created_at", from)
         .lte("created_at", to),
       supabase
         .from("conversation_history")
         .select("id, agent_id, resolved_at, first_message_at, last_message_at")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("resolved_at", from)
         .lte("resolved_at", to),
       supabase
         .from("crm_payments")
         .select("id, status, amount, submitted_by_agent_id, created_at")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("created_at", from)
         .lte("created_at", to),
       supabase
         .from("conversation_events")
         .select("agent_id, event_type, metadata, occurred_at")
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("occurred_at", from)
         .lte("occurred_at", to),
       supabase
         .from("technicians")
         .select("id, name, source_employee_id")
-        .eq("organization_id", context.organizationId),
+        .in("organization_id", readOrganizationIds),
       supabase
         .from("field_tickets")
         .select(
           "id, crm_client_id, conversation_id, employee_id, status, created_at, closed_at, window_end",
         )
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("created_at", lookback)
         .lte("created_at", to),
       supabase
@@ -125,7 +132,7 @@ export const GET = async (request: NextRequest) => {
         .select(
           "id, crm_client_id, conversation_id, employee_id, status, created_at, closed_at, window_end",
         )
-        .eq("organization_id", context.organizationId)
+        .in("organization_id", readOrganizationIds)
         .gte("closed_at", from)
         .lte("closed_at", to),
     ]);
@@ -198,7 +205,7 @@ export const GET = async (request: NextRequest) => {
         ? await supabase
             .from("conversations")
             .select("id, agent_id")
-            .eq("organization_id", context.organizationId)
+            .in("organization_id", readOrganizationIds)
             .in("id", conversationIds)
         : { data: [] as Array<{ id: number; agent_id: number | null }>, error: null };
 
@@ -405,7 +412,7 @@ export const GET = async (request: NextRequest) => {
       team: canViewTeam ? team : team.filter((row) => row.role === "office"),
     });
   } catch (error) {
-    if (error instanceof CrmAuthError) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     const message =
