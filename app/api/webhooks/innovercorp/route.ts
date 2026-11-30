@@ -10,6 +10,10 @@ import {
   sendExpoPushMessages,
 } from "@/lib/expo-push";
 import { parseSignalValue } from "@/lib/smartolt";
+import {
+  readWebhookSecretHeader,
+  webhookSecretStatus,
+} from "../_lib/webhook-secret";
 
 export const dynamic = "force-dynamic";
 
@@ -44,18 +48,19 @@ interface InnoverIncidentWebhookPayload {
  */
 export async function POST(req: NextRequest) {
   try {
-    // 1. Verificación opcional de firma o secreto compartido
-    const secret =
-      req.headers.get("x-innover-secret") ||
-      req.headers.get("x-webhook-secret") ||
-      (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-
-    const expectedSecret =
-      process.env.INNOVER_WEBHOOK_SECRET ||
-      process.env.SMARTOLT_WEBHOOK_SECRET;
-
-    if (expectedSecret && secret && secret !== expectedSecret) {
-      return NextResponse.json({ error: "Firma o secreto no válido" }, { status: 401 });
+    const secretStatus = webhookSecretStatus(
+      process.env.INNOVER_WEBHOOK_SECRET || process.env.SMARTOLT_WEBHOOK_SECRET,
+      readWebhookSecretHeader(req.headers),
+    );
+    if (secretStatus !== "ok") {
+      return NextResponse.json(
+        {
+          error: secretStatus === "missing_config"
+            ? "El webhook no está configurado"
+            : "Firma o secreto no válido",
+        },
+        { status: secretStatus === "missing_config" ? 503 : 401 },
+      );
     }
 
     const payload = (await req.json().catch(() => null)) as InnoverIncidentWebhookPayload | null;

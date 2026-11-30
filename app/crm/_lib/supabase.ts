@@ -8,7 +8,7 @@ let client: SupabaseClient<any> | null = null;
 let authPromise: Promise<boolean> | null = null;
 let lastAuthAt = 0;
 
-const AUTH_REFRESH_MS = 45 * 60 * 1000;
+const AUTH_REFRESH_MS = 12 * 60 * 1000;
 
 export const getSupabaseClient = () => {
   if (client) return client;

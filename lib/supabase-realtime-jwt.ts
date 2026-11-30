@@ -1,4 +1,4 @@
-const REALTIME_TTL_SECONDS = 60 * 60;
+const REALTIME_TTL_SECONDS = 15 * 60;
 
 export type RealtimeAppRole = "client" | "agent";
 

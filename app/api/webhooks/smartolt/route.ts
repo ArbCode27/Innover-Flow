@@ -3,11 +3,30 @@ import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import { parseSignalValue } from "@/lib/smartolt";
 import { evaluateAndAlertPortIncidents } from "@/lib/network-incident-alerts";
 import type { SmartOltWebhookPayload } from "@/types/smartolt";
+import {
+  readWebhookSecretHeader,
+  webhookSecretStatus,
+} from "../_lib/webhook-secret";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
+    const secretStatus = webhookSecretStatus(
+      process.env.SMARTOLT_WEBHOOK_SECRET || process.env.INNOVER_WEBHOOK_SECRET,
+      readWebhookSecretHeader(req.headers),
+    );
+    if (secretStatus !== "ok") {
+      return NextResponse.json(
+        {
+          error: secretStatus === "missing_config"
+            ? "El webhook no está configurado"
+            : "Firma o secreto no válido",
+        },
+        { status: secretStatus === "missing_config" ? 503 : 401 },
+      );
+    }
+
     const body = (await req.json().catch(() => null)) as SmartOltWebhookPayload | null;
 
     if (!body || typeof body !== "object") {

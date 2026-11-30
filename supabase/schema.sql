@@ -972,17 +972,12 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS service_role_all ON public.%I', t);
     EXECUTE format('CREATE POLICY service_role_all ON public.%I FOR ALL TO service_role USING (true) WITH CHECK (true)', t);
     EXECUTE format('DROP POLICY IF EXISTS auth_users_all ON public.%I', t);
-    EXECUTE format('CREATE POLICY auth_users_all ON public.%I FOR ALL TO authenticated USING (true) WITH CHECK (true)', t);
   END LOOP;
 END $$;
 
--- Permitir suscripciones Supabase Realtime para clientes con anon key
+-- El rol anon no lee chats ni clientes. El tiempo real usa un JWT de authenticated.
 DROP POLICY IF EXISTS anon_read_messages ON public.messages;
-CREATE POLICY anon_read_messages ON public.messages FOR SELECT TO anon USING (true);
-
 DROP POLICY IF EXISTS anon_read_conversations ON public.conversations;
-CREATE POLICY anon_read_conversations ON public.conversations FOR SELECT TO anon USING (true);
-
 DROP POLICY IF EXISTS anon_read_clients ON public.clients;
 
 DROP POLICY IF EXISTS auth_users_all ON public.messages;
