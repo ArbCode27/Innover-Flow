@@ -20,6 +20,7 @@ import {
 import { CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES } from "../../_lib/crm-theme";
 import {
   CLIENT_ACCOUNT_FILTERS,
+  CLIENT_FRANCHISE_NONE,
   CLIENT_PAGE_SIZES,
   CLIENT_PLAN_NONE,
   type ClientListQuery,
@@ -29,6 +30,7 @@ import { CrmButton } from "../shared/crm-button";
 interface ClientsControlsProps {
   query: ClientListQuery;
   plans: string[];
+  franchises: string[];
   hasActiveFilters: boolean;
   onQueryChange: (query: ClientListQuery) => void;
   onClear: () => void;
@@ -39,6 +41,7 @@ const selectClass = `w-full sm:w-44 ${CRM_SURFACES.border} ${CRM_SURFACES.input}
 export const ClientsControls = ({
   query,
   plans,
+  franchises,
   hasActiveFilters,
   onQueryChange,
   onClear,
@@ -49,6 +52,12 @@ export const ClientsControls = ({
     !plans.includes(query.plan)
       ? [query.plan, ...plans]
       : plans;
+  const franchiseOptions =
+    query.franchise !== "all" &&
+    query.franchise !== CLIENT_FRANCHISE_NONE &&
+    !franchises.includes(query.franchise)
+      ? [query.franchise, ...franchises]
+      : franchises;
 
   return (
     <div className={`space-y-3 rounded-2xl p-4 ${CRM_SURFACES.elevated}`}>
@@ -70,7 +79,7 @@ export const ClientsControls = ({
             onChange={(event) =>
               onQueryChange({ ...query, search: event.target.value })
             }
-            placeholder="Nombre, cédula, teléfono, plan o zona"
+            placeholder="Nombre, cédula, teléfono, plan, zona o franquicia"
             autoComplete="off"
             className={`pl-9 pr-9 ${CRM_SURFACES.border} ${CRM_SURFACES.input} ${CRM_SURFACES.textPrimary} ${CRM_SURFACES.placeholder}`}
           />
@@ -179,6 +188,28 @@ export const ClientsControls = ({
             {planOptions.map((plan) => (
               <SelectItem key={plan} value={plan} className={CRM_MENU_ITEM}>
                 {plan}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={query.franchise}
+          onValueChange={(franchise) => onQueryChange({ ...query, franchise })}
+        >
+          <SelectTrigger className={`${selectClass} sm:w-52`} aria-label="Filtrar por franquicia">
+            <SelectValue placeholder="Franquicia" />
+          </SelectTrigger>
+          <SelectContent className={CRM_MENU}>
+            <SelectItem value="all" className={CRM_MENU_ITEM}>
+              Todas las franquicias
+            </SelectItem>
+            <SelectItem value={CLIENT_FRANCHISE_NONE} className={CRM_MENU_ITEM}>
+              Sin franquicia
+            </SelectItem>
+            {franchiseOptions.map((franchise) => (
+              <SelectItem key={franchise} value={franchise} className={CRM_MENU_ITEM}>
+                {franchise}
               </SelectItem>
             ))}
           </SelectContent>

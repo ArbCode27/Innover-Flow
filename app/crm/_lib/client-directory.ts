@@ -10,6 +10,7 @@ export type DirectoryClient = {
   account: ClientAccountStatus | null;
   wisproId: string | null;
   saeAbonadoId?: string | null;
+  franquicia?: string | null;
 };
 
 export type LocalClientRef = {
@@ -22,6 +23,7 @@ export type LocalClientRef = {
   zone: string | null;
   account: string | null;
   sae_abonado_id?: string | null;
+  franquicia?: string | null;
 };
 
 export const cedulaDigits = (value: string | null | undefined) =>
@@ -102,6 +104,11 @@ export const directoryPatch = (
   const saeAbonadoId = clean(incoming.saeAbonadoId);
   if (saeAbonadoId && !clean(existing.sae_abonado_id)) {
     patch.sae_abonado_id = saeAbonadoId;
+  }
+
+  const franquicia = clean(incoming.franquicia);
+  if (franquicia && franquicia !== clean(existing.franquicia)) {
+    patch.franquicia = franquicia;
   }
 
   const zone = placeholder(incoming.zone);

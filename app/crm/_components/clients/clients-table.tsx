@@ -37,7 +37,7 @@ export const ClientsTable = ({
   return (
     <div className={CRM_TABLE}>
       <div className="overflow-x-auto">
-        <Table className="min-w-[1040px]">
+        <Table className="min-w-[1180px]">
           <TableHeader>
             <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
               <TableHead className={CRM_SURFACES.textMuted}>Cliente</TableHead>
@@ -45,6 +45,7 @@ export const ClientsTable = ({
               <TableHead className={CRM_SURFACES.textMuted}>Teléfono</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Plan</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Zona</TableHead>
+              <TableHead className={CRM_SURFACES.textMuted}>Franquicia</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Estado</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>App Móvil</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Tickets</TableHead>
@@ -94,6 +95,9 @@ export const ClientsTable = ({
                     </TableCell>
                     <TableCell className={CRM_SURFACES.textMuted}>
                       {client.zone || "—"}
+                    </TableCell>
+                    <TableCell className={CRM_SURFACES.textSecondary}>
+                      {client.franquicia?.trim() || "—"}
                     </TableCell>
                     <TableCell className={CRM_SURFACES.textSecondary}>
                       {client.account || "—"}

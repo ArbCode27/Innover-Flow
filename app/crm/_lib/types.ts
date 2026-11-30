@@ -147,6 +147,7 @@ export interface Client {
   zone: string | null;
   account: ClientAccountStatus | null;
   wispro_id?: string | null;
+  franquicia?: string | null;
   color: string | null;
   bg: string | null;
   initials: string | null;

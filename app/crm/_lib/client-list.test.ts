@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CLIENT_FRANCHISE_NONE,
   CLIENT_PLAN_NONE,
   EMPTY_CLIENT_LIST_QUERY,
   filterClients,
@@ -35,7 +36,7 @@ const ticket = (
 });
 
 const directory = [
-  client({
+    client({
     id: 1,
     name: "José Núñez",
     cedula: "16346456",
@@ -43,6 +44,7 @@ const directory = [
     plan: "100 Mbps",
     zone: "Guamare",
     account: "Al día",
+    franquicia: "TV STAR",
   }),
   client({
     id: 2,
@@ -118,6 +120,20 @@ describe("filterClients", () => {
         plan: CLIENT_PLAN_NONE,
       }).map((item) => item.id),
       [3],
+    );
+    assert.deepEqual(
+      filterClients(directory, tickets, {
+        ...EMPTY_CLIENT_LIST_QUERY,
+        franchise: "TV STAR",
+      }).map((item) => item.id),
+      [1],
+    );
+    assert.deepEqual(
+      filterClients(directory, tickets, {
+        ...EMPTY_CLIENT_LIST_QUERY,
+        franchise: CLIENT_FRANCHISE_NONE,
+      }).map((item) => item.id),
+      [2, 3],
     );
     assert.deepEqual(
       filterClients(directory, tickets, {

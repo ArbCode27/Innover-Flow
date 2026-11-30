@@ -4,6 +4,7 @@ import type { Client, ClientAccountStatus, Ticket } from "./types.ts";
 export const CLIENT_PAGE_SIZES = [10, 25, 50, 100] as const;
 export const DEFAULT_CLIENT_PAGE_SIZE = 25;
 export const CLIENT_PLAN_NONE = "__none__";
+export const CLIENT_FRANCHISE_NONE = "__franchise_none__";
 
 export const CLIENT_ACCOUNT_FILTERS = [
   "Al día",
@@ -22,6 +23,7 @@ export type ClientListQuery = {
   app: ClientAppFilter;
   tickets: ClientTicketFilter;
   plan: string;
+  franchise: string;
 };
 
 export const EMPTY_CLIENT_LIST_QUERY: ClientListQuery = {
@@ -30,6 +32,7 @@ export const EMPTY_CLIENT_LIST_QUERY: ClientListQuery = {
   app: "all",
   tickets: "all",
   plan: "all",
+  franchise: "all",
 };
 
 export type ClientPage = {
@@ -54,16 +57,23 @@ export const hasActiveClientFilters = (query: ClientListQuery) =>
   query.account !== "all" ||
   query.app !== "all" ||
   query.tickets !== "all" ||
-  query.plan !== "all";
+  query.plan !== "all" ||
+  query.franchise !== "all";
 
-export const listClientPlans = (clients: Client[]) => {
-  const plans = new Set<string>();
+const uniqueLabels = (clients: Client[], read: (client: Client) => string | null | undefined) => {
+  const labels = new Set<string>();
   for (const client of clients) {
-    const plan = client.plan?.trim();
-    if (plan) plans.add(plan);
+    const label = read(client)?.trim();
+    if (label) labels.add(label);
   }
-  return [...plans].sort((left, right) => left.localeCompare(right, "es"));
+  return [...labels].sort((left, right) => left.localeCompare(right, "es"));
 };
+
+export const listClientPlans = (clients: Client[]) =>
+  uniqueLabels(clients, (client) => client.plan);
+
+export const listClientFranchises = (clients: Client[]) =>
+  uniqueLabels(clients, (client) => client.franquicia);
 
 const openTicketClientIds = (tickets: Ticket[]) => {
   const ids = new Set<number>();
@@ -79,7 +89,7 @@ const matchesSearch = (client: Client, search: string) => {
 
   const document = formatClientDocument(client.cedula);
   const text = fold(
-    [client.name, client.cedula, document, client.phone, client.plan, client.zone]
+    [client.name, client.cedula, document, client.phone, client.plan, client.zone, client.franquicia]
       .filter(Boolean)
       .join(" "),
   );
@@ -124,6 +134,16 @@ const matchesQuery = (
     query.plan !== "all" &&
     query.plan !== CLIENT_PLAN_NONE &&
     plan !== query.plan
+  ) {
+    return false;
+  }
+
+  const franchise = client.franquicia?.trim() || "";
+  if (query.franchise === CLIENT_FRANCHISE_NONE && franchise) return false;
+  if (
+    query.franchise !== "all" &&
+    query.franchise !== CLIENT_FRANCHISE_NONE &&
+    franchise !== query.franchise
   ) {
     return false;
   }

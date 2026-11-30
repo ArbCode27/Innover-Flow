@@ -49,8 +49,12 @@ const EMPTY: DirectorySyncResult = {
 
 const BASE_CLIENT_FIELDS =
   "id, name, cedula, wispro_id, phone, plan, zone, account";
-const clientFields = (includeSae: boolean) =>
-  includeSae ? `${BASE_CLIENT_FIELDS}, sae_abonado_id` : BASE_CLIENT_FIELDS;
+const clientFields = (options: { sae?: boolean; franquicia?: boolean }) => {
+  const fields = [BASE_CLIENT_FIELDS];
+  if (options.sae) fields.push("sae_abonado_id");
+  if (options.franquicia) fields.push("franquicia");
+  return fields.join(", ");
+};
 let saePageLimit = 100;
 const LOOKUP_CHUNK = 150;
 
@@ -100,7 +104,7 @@ const loadMatches = async (
   supabase: SupabaseClient,
   organizationId: string,
   keys: { wisproIds: string[]; cedulas: string[]; saeIds: string[] },
-  includeSae: boolean,
+  columns: { sae?: boolean; franquicia?: boolean },
 ) => {
   const rows: LocalClientRef[] = [];
   const seen = new Set<number>();
@@ -116,7 +120,7 @@ const loadMatches = async (
       const chunk = unique.slice(index, index + LOOKUP_CHUNK);
       const { data, error } = await supabase
         .from("clients")
-        .select(clientFields(includeSae))
+        .select(clientFields(columns))
         .eq("organization_id", organizationId)
         .in(query.column, chunk)
         .limit(1000);
@@ -179,12 +183,16 @@ const applyClient = async (
         account: incoming.account || "Prospecto",
         wispro_id: incoming.wisproId,
         ...(incoming.saeAbonadoId ? { sae_abonado_id: incoming.saeAbonadoId } : {}),
+        ...(incoming.franquicia ? { franquicia: incoming.franquicia } : {}),
         color: color.color,
         bg: color.bg,
         initials: getInitials(name),
         app_enabled: true,
       })
-      .select(clientFields(Boolean(incoming.saeAbonadoId)))
+      .select(clientFields({
+        sae: Boolean(incoming.saeAbonadoId),
+        franquicia: Boolean(incoming.franquicia),
+      }))
       .single<LocalClientRef>();
     if (error || !data) {
       counts.skipped += 1;
@@ -384,7 +392,7 @@ const syncWisproPage = async (
       cedulas: incoming.map((client) => cedulaDigits(client.cedula)),
       saeIds: [],
     },
-    false,
+    {},
   );
   for (const client of incoming) {
     await applyClient(supabase, organizationId, index, client, counts);
@@ -393,12 +401,12 @@ const syncWisproPage = async (
   return counts;
 };
 
-const saeIdentityAvailable = async (supabase: SupabaseClient) => {
-  const { error } = await supabase.from("clients").select("sae_abonado_id").limit(1);
+const clientColumnAvailable = async (supabase: SupabaseClient, column: string) => {
+  const { error } = await supabase.from("clients").select(column).limit(1);
   if (!error) return true;
   const message = readQueryError(error, "");
-  if (message.includes("sae_abonado_id")) return false;
-  throw new Error(message || "No se pudo leer la identidad SAE");
+  if (message.includes(column)) return false;
+  throw new Error(message || "No se pudo leer el padrón");
 };
 
 const syncSaePage = async (
@@ -407,7 +415,8 @@ const syncSaePage = async (
   cursor: string | null,
 ): Promise<DirectorySyncResult> => {
   const config = await getOrganizationSaeConfig(organizationId);
-  const keepSaeId = await saeIdentityAvailable(supabase);
+  const keepSaeId = await clientColumnAvailable(supabase, "sae_abonado_id");
+  const keepFranquicia = await clientColumnAvailable(supabase, "franquicia");
   const listed = await searchSaeAbonados(config, {
     limit: saePageLimit,
     cursor: cursor && cursor !== "start" ? cursor : null,
@@ -437,6 +446,7 @@ const syncSaePage = async (
     account: accountFromSaeContract(abonado.estadoContrato),
     wisproId: null,
     saeAbonadoId: keepSaeId ? abonado.abonadoId?.trim() || null : null,
+    franquicia: keepFranquicia ? abonado.franquiciaNombre?.trim() || null : null,
   }));
   const index = await loadMatches(
     supabase,
@@ -446,7 +456,7 @@ const syncSaePage = async (
       cedulas: incoming.map((client) => cedulaDigits(client.cedula)),
       saeIds: incoming.map((client) => client.saeAbonadoId || ""),
     },
-    keepSaeId,
+    { sae: keepSaeId, franquicia: keepFranquicia },
   );
   for (const client of incoming) {
     await applyClient(supabase, organizationId, index, client, counts);

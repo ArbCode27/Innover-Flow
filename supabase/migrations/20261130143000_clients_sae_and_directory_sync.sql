@@ -4,6 +4,12 @@
 ALTER TABLE public.clients
   ADD COLUMN IF NOT EXISTS sae_abonado_id text;
 
+ALTER TABLE public.clients
+  ADD COLUMN IF NOT EXISTS franquicia text;
+
+COMMENT ON COLUMN public.clients.franquicia IS
+  'Franquicia SAE (franquiciaNombre). Sirve para mostrar y filtrar el padrón.';
+
 COMMENT ON COLUMN public.clients.sae_abonado_id IS
   'Identificador del abonado en SAE. Permite reimportar sin cédula y no duplicar la persona.';
 
