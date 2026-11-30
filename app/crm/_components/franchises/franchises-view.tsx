@@ -228,40 +228,63 @@ export const FranchisesView = ({
 
       <div className={CRM_TABLE}>
         <div className="overflow-x-auto">
-          <Table>
+          <Table className="min-w-[920px] table-fixed">
+            <colgroup>
+              <col className="w-[24%]" />
+              <col className="w-[12%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[16%]" />
+              <col className="w-[12%]" />
+              <col className="w-[16%]" />
+            </colgroup>
             <TableHeader>
-              <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
-                <TableHead className={CRM_SURFACES.textMuted}>Franquicia</TableHead>
-                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Clientes</TableHead>
-                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Chats</TableHead>
-                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Pagos</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>SAE</TableHead>
-                <TableHead className={CRM_SURFACES.textMuted}>Estado</TableHead>
-                <TableHead className={`text-right ${CRM_SURFACES.textMuted}`}>Acciones</TableHead>
+              <TableRow className={`${CRM_SURFACES.border} bg-white/40 hover:bg-white/40 dark:bg-white/[0.04] dark:hover:bg-white/[0.04]`}>
+                <TableHead className={`px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.textMuted}`}>
+                  Franquicia
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-right text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Clientes
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-right text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Chats
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-right text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Pagos
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  SAE
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Estado
+                </TableHead>
+                <TableHead className={`border-l px-5 py-3.5 text-right text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
+                  Acciones
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {visibleFranchises.length ? (
                 visibleFranchises.map((item) => (
                   <TableRow key={item.id} className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}>
-                    <TableCell>
+                    <TableCell className="px-5 py-4 whitespace-normal">
                       <p className={`font-medium ${CRM_SURFACES.textPrimary}`}>{item.name}</p>
-                      <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                      <p className={`mt-0.5 text-xs ${CRM_SURFACES.textMuted}`}>
                         SAE {item.saeFranchiseName || "sin nombre"}
                       </p>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className={`border-l px-5 py-4 text-right ${CRM_SURFACES.border}`}>
                       <span className={`text-base font-semibold tabular-nums ${CRM_SURFACES.textPrimary}`}>
                         {formatCount(item.clientCount)}
                       </span>
                     </TableCell>
-                    <TableCell className={`text-right tabular-nums ${CRM_SURFACES.textSecondary}`}>
+                    <TableCell className={`border-l px-5 py-4 text-right tabular-nums ${CRM_SURFACES.border} ${CRM_SURFACES.textSecondary}`}>
                       {formatCount(item.openConversationCount)}
                     </TableCell>
-                    <TableCell className={`text-right tabular-nums ${CRM_SURFACES.textSecondary}`}>
+                    <TableCell className={`border-l px-5 py-4 text-right tabular-nums ${CRM_SURFACES.border} ${CRM_SURFACES.textSecondary}`}>
                       {formatCount(item.pendingPaymentCount)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={`border-l px-5 py-4 ${CRM_SURFACES.border}`}>
                       <Badge
                         variant="outline"
                         className={item.saeConnected ? CRM_BADGE_TONES.emerald : CRM_BADGE_TONES.amber}
@@ -269,7 +292,7 @@ export const FranchisesView = ({
                         {item.saeConnected ? "Conectado" : "Sin credenciales"}
                       </Badge>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={`border-l px-5 py-4 ${CRM_SURFACES.border}`}>
                       <Badge
                         variant="outline"
                         className={item.status === "suspended" ? CRM_BADGE_TONES.rose : CRM_BADGE_TONES.emerald}
@@ -277,8 +300,8 @@ export const FranchisesView = ({
                         {statusLabel(item.status)}
                       </Badge>
                     </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
+                    <TableCell className={`border-l px-5 py-4 ${CRM_SURFACES.border}`}>
+                      <div className="flex justify-end gap-2">
                         <CrmButton type="button" size="sm" variant="secondary" onClick={() => setDetail(item)}>
                           Ver
                         </CrmButton>
