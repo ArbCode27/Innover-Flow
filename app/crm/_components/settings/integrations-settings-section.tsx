@@ -1013,7 +1013,9 @@ export const IntegrationsSettingsSection = ({
     const label = provider === "wispro" ? "Wispro" : "SAE";
     setClientImport(emptyImportView(provider));
 
-    void runClientDirectorySync(provider, (progress: ClientDirectorySyncProgress) => {
+    void runClientDirectorySync(
+      provider,
+      (progress: ClientDirectorySyncProgress) => {
       setClientImport((current) => {
         const base = current?.provider === provider ? current : emptyImportView(provider);
         const activity = progress.done
@@ -1033,21 +1035,23 @@ export const IntegrationsSettingsSection = ({
           activity,
         };
       });
-    })
+    },
+      organization?.id,
+    )
       .then((result) => {
+        const source = provider === "sae" ? "contratos" : "clientes";
+        const message = `Listo. ${result.processed} ${source} revisados: ${result.created} personas nuevas, ${result.updated} actualizadas y ${result.skipped} omitidas.`;
         setClientImport((current) => ({
           ...(current || emptyImportView(provider)),
           status: "done",
-          message: `Listo. ${result.created} nuevos, ${result.updated} actualizados y ${result.skipped} omitidos.`,
+          message,
           created: result.created,
           updated: result.updated,
           skipped: result.skipped,
           processed: result.processed,
           errors: result.errors,
         }));
-        toast.success(
-          `${label}: ${result.created} clientes nuevos y ${result.updated} actualizados.`,
-        );
+        toast.success(`${label}: ${message}`);
       })
       .catch((error: unknown) => {
         const message =

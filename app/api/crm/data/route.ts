@@ -29,6 +29,7 @@ import {
   withOrganizationWispro,
   WisproApiError,
 } from "../_lib/wispro-api";
+import { selectAllPages, selectClientOnus } from "../_lib/paged-select";
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -252,8 +253,23 @@ export const GET = async (request: NextRequest) => {
       settings,
     ] = await Promise.all([
       supabase.from("labels").select("*").eq("organization_id", context.organizationId).order("created_at"),
-      supabase.from("clients").select("*").eq("organization_id", context.organizationId).order("created_at"),
-      supabase.from("tickets").select("*").eq("organization_id", context.organizationId).order("created_at", { ascending: false }),
+      selectAllPages((from, to) =>
+        supabase
+          .from("clients")
+          .select("*")
+          .eq("organization_id", context.organizationId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+      selectAllPages((from, to) =>
+        supabase
+          .from("tickets")
+          .select("*")
+          .eq("organization_id", context.organizationId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
       supabase.from("conversations").select("*").eq("organization_id", context.organizationId).order("updated_at", { ascending: false }),
       supabase
         .from("agents")
@@ -263,38 +279,26 @@ export const GET = async (request: NextRequest) => {
       supabase.from("quick_replies").select("*").eq("organization_id", context.organizationId).order("title"),
       supabase.from("crm_settings").select("*").eq("organization_id", context.organizationId).maybeSingle(),
     ]);
-    const failed = [
-      labels,
-      clients,
-      tickets,
-      conversations,
-      agents,
-      quickReplies,
-    ].find((result) => result.error);
+    const failed = [labels, conversations, agents, quickReplies].find(
+      (result) => result.error,
+    );
     if (failed?.error) throw failed.error;
 
-    // Obtener ONUs asociadas a los clientes de la organización
-    const clientIds = (clients.data || []).map((row) => row.id);
+    const clientIds = clients.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
     const onusByClientId = new Map<number, unknown>();
-    if (clientIds.length > 0) {
-      try {
-        const { data: onusData } = await supabase
-          .from("client_onus")
-          .select("id, client_id, onu_external_id, sn, board, port, rx_signal, status, olt_id, onu_number, zone, status_changed_at, signal_changed_at, updated_at")
-          .in("client_id", clientIds);
-        if (onusData) {
-          for (const item of onusData) {
-            if (item.client_id && !onusByClientId.has(Number(item.client_id))) {
-              onusByClientId.set(Number(item.client_id), item);
-            }
-          }
+    try {
+      const onusData = await selectClientOnus(supabase, clientIds);
+      for (const item of onusData) {
+        const clientId = Number(item.client_id);
+        if (Number.isInteger(clientId) && clientId > 0 && !onusByClientId.has(clientId)) {
+          onusByClientId.set(clientId, item);
         }
-      } catch (onuLookupErr) {
-        console.warn("[CRM_DATA] Error cargando client_onus:", onuLookupErr);
       }
+    } catch (onuLookupErr) {
+      console.warn("[CRM_DATA] Error cargando client_onus:", onuLookupErr);
     }
 
-    const clientRows = (clients.data || []).map((row) => ({
+    const clientRows = clients.map((row) => ({
       ...row,
       onu: onusByClientId.get(Number(row.id)) ?? null,
     }));
@@ -316,7 +320,7 @@ export const GET = async (request: NextRequest) => {
       data: {
         labels: labels.data || [],
         clients: clientRows,
-        tickets: tickets.data || [],
+        tickets,
         conversations: visibleConversations,
         agents: (agents.data || []).map((row) => ({
           ...row,

@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getInitials } from "@/app/crm/_lib/formatters";
 import { normalizeClientPhone } from "@/app/crm/_lib/client-identity";
-import { getColorByIndex } from "@/app/crm/_lib/formatters";
+import { getColorByIndex, getInitials } from "@/app/crm/_lib/formatters";
 import {
   accountFromSaeContract,
   cedulaDigits,
@@ -10,6 +9,7 @@ import {
   type DirectoryClient,
   type LocalClientRef,
 } from "@/app/crm/_lib/client-directory";
+import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import {
   getOrganizationSaeConfig,
   searchSaeAbonados,
@@ -31,6 +31,7 @@ export type DirectorySyncResult = {
   errors: string[];
   done: boolean;
   nextCursor: string | null;
+  runId: number | null;
 };
 
 const EMPTY: DirectorySyncResult = {
@@ -43,7 +44,15 @@ const EMPTY: DirectorySyncResult = {
   errors: [],
   done: true,
   nextCursor: null,
+  runId: null,
 };
+
+const BASE_CLIENT_FIELDS =
+  "id, name, cedula, wispro_id, phone, plan, zone, account";
+const clientFields = (includeSae: boolean) =>
+  includeSae ? `${BASE_CLIENT_FIELDS}, sae_abonado_id` : BASE_CLIENT_FIELDS;
+let saePageLimit = 100;
+const LOOKUP_CHUNK = 150;
 
 const readText = (record: Record<string, unknown>, keys: string[]) => {
   for (const key of keys) {
@@ -53,22 +62,80 @@ const readText = (record: Record<string, unknown>, keys: string[]) => {
   return "";
 };
 
-const loadLocals = async (
+const throwQuery = (error: unknown) => {
+  if (!error) return;
+  throw new Error(readQueryError(error, "No se pudo leer el padrón local"));
+};
+
+const isMissingSyncTable = (error: unknown) => {
+  const message = readQueryError(error, "");
+  return message.includes("client_directory_sync_runs");
+};
+
+type DirectoryIndex = {
+  rows: LocalClientRef[];
+  remember: (client: LocalClientRef) => void;
+};
+
+const createIndex = (seed: LocalClientRef[]): DirectoryIndex => {
+  const rows = [...seed];
+  const remember = (client: LocalClientRef) => {
+    const existing = rows.find((row) => row.id === client.id);
+    if (existing) {
+      Object.assign(existing, client);
+      return;
+    }
+    rows.push(client);
+  };
+  for (const client of seed) remember(client);
+  return {
+    get rows() {
+      return rows;
+    },
+    remember,
+  };
+};
+
+const loadMatches = async (
   supabase: SupabaseClient,
   organizationId: string,
-): Promise<LocalClientRef[]> => {
-  const { data, error } = await supabase
-    .from("clients")
-    .select("id, name, cedula, wispro_id, phone, plan, zone, account")
-    .eq("organization_id", organizationId);
-  if (error) throw error;
-  return (data || []) as LocalClientRef[];
+  keys: { wisproIds: string[]; cedulas: string[]; saeIds: string[] },
+  includeSae: boolean,
+) => {
+  const rows: LocalClientRef[] = [];
+  const seen = new Set<number>();
+  const queries: Array<{ column: "wispro_id" | "cedula" | "sae_abonado_id"; values: string[] }> = [
+    { column: "wispro_id", values: keys.wisproIds },
+    { column: "cedula", values: keys.cedulas },
+    { column: "sae_abonado_id", values: keys.saeIds },
+  ];
+
+  for (const query of queries) {
+    const unique = [...new Set(query.values.map((value) => value.trim()).filter(Boolean))];
+    for (let index = 0; index < unique.length; index += LOOKUP_CHUNK) {
+      const chunk = unique.slice(index, index + LOOKUP_CHUNK);
+      const { data, error } = await supabase
+        .from("clients")
+        .select(clientFields(includeSae))
+        .eq("organization_id", organizationId)
+        .in(query.column, chunk)
+        .limit(1000);
+      throwQuery(error);
+      for (const row of (data || []) as LocalClientRef[]) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push(row);
+      }
+    }
+  }
+
+  return createIndex(rows);
 };
 
 const applyClient = async (
   supabase: SupabaseClient,
   organizationId: string,
-  locals: LocalClientRef[],
+  index: DirectoryIndex,
   source: DirectoryClient,
   counts: DirectorySyncResult,
 ) => {
@@ -77,27 +144,28 @@ const applyClient = async (
     name: source.name.trim(),
     phone: normalizeClientPhone(source.phone) || null,
     cedula: cedulaDigits(source.cedula) || null,
+    saeAbonadoId: source.saeAbonadoId?.trim() || null,
   };
   const name = incoming.name;
   if (!name) {
     counts.skipped += 1;
     return;
   }
-  if (!incoming.wisproId && !cedulaDigits(incoming.cedula)) {
+  if (!incoming.wisproId && !incoming.saeAbonadoId && !cedulaDigits(incoming.cedula)) {
     counts.skipped += 1;
     counts.errors.push(`${name}: sin cédula ni identificador para guardarlo.`);
     return;
   }
 
-  const found = findDirectoryMatch(locals, incoming);
+  const found = findDirectoryMatch(index.rows, incoming);
   if (found.conflict) {
     counts.skipped += 1;
-    counts.errors.push(`${name}: la cédula y Wispro apuntan a clientes distintos.`);
+    counts.errors.push(`${name}: la cédula y el identificador externo apuntan a clientes distintos.`);
     return;
   }
 
   if (!found.match) {
-    const color = getColorByIndex(locals.length);
+    const color = getColorByIndex(index.rows.length);
     const cedula = cedulaDigits(incoming.cedula) || null;
     const { data, error } = await supabase
       .from("clients")
@@ -110,19 +178,22 @@ const applyClient = async (
         zone: incoming.zone || "Sin asignar",
         account: incoming.account || "Prospecto",
         wispro_id: incoming.wisproId,
+        ...(incoming.saeAbonadoId ? { sae_abonado_id: incoming.saeAbonadoId } : {}),
         color: color.color,
         bg: color.bg,
         initials: getInitials(name),
         app_enabled: true,
       })
-      .select("id, name, cedula, wispro_id, phone, plan, zone, account")
+      .select(clientFields(Boolean(incoming.saeAbonadoId)))
       .single<LocalClientRef>();
     if (error || !data) {
       counts.skipped += 1;
-      counts.errors.push(`${name}: no se pudo crear.`);
+      counts.errors.push(
+        `${name}: ${readQueryError(error, "no se pudo crear.")}`,
+      );
       return;
     }
-    locals.push(data);
+    index.remember(data);
     counts.created += 1;
     return;
   }
@@ -139,10 +210,11 @@ const applyClient = async (
     .eq("organization_id", organizationId);
   if (error) {
     counts.skipped += 1;
-    counts.errors.push(`${name}: no se pudo actualizar.`);
+    counts.errors.push(`${name}: ${readQueryError(error, "no se pudo actualizar.")}`);
     return;
   }
   Object.assign(found.match, patch);
+  index.remember(found.match);
   counts.updated += 1;
 };
 
@@ -170,7 +242,100 @@ const wisproIncoming = (record: Record<string, unknown>): DirectoryClient | null
     plan: null,
     account: null,
     wisproId,
+    saeAbonadoId: null,
   };
+};
+
+type SyncRun = {
+  id: number;
+  created_count: number;
+  updated_count: number;
+  skipped_count: number;
+  processed_count: number;
+  errors: string[];
+};
+
+const openSyncRun = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  provider: DirectorySyncProvider,
+  runId: number | null,
+) => {
+  if (runId) {
+    const { data, error } = await supabase
+      .from("client_directory_sync_runs")
+      .select("id, created_count, updated_count, skipped_count, processed_count, errors, status")
+      .eq("id", runId)
+      .eq("organization_id", organizationId)
+      .eq("provider", provider)
+      .maybeSingle();
+    if (error) {
+      if (isMissingSyncTable(error)) return null;
+      throwQuery(error);
+    }
+    if (!data || data.status === "done") return null;
+    return {
+      id: Number(data.id),
+      created_count: Number(data.created_count) || 0,
+      updated_count: Number(data.updated_count) || 0,
+      skipped_count: Number(data.skipped_count) || 0,
+      processed_count: Number(data.processed_count) || 0,
+      errors: Array.isArray(data.errors) ? data.errors.map(String) : [],
+    } satisfies SyncRun;
+  }
+
+  const { data, error } = await supabase
+    .from("client_directory_sync_runs")
+    .insert({
+      organization_id: organizationId,
+      provider,
+      status: "running",
+    })
+    .select("id")
+    .single();
+  if (error) {
+    if (isMissingSyncTable(error)) return null;
+    throwQuery(error);
+  }
+  if (!data) return null;
+  return {
+    id: Number(data.id),
+    created_count: 0,
+    updated_count: 0,
+    skipped_count: 0,
+    processed_count: 0,
+    errors: [],
+  } satisfies SyncRun;
+};
+
+const saveSyncRun = async (
+  supabase: SupabaseClient,
+  run: SyncRun | null,
+  counts: DirectorySyncResult,
+) => {
+  if (!run) return;
+  const errors = [...run.errors, ...counts.errors].slice(-20);
+  const { error } = await supabase
+    .from("client_directory_sync_runs")
+    .update({
+      status: counts.done ? "done" : "running",
+      cursor: counts.nextCursor,
+      page: counts.page,
+      total_pages: counts.totalPages,
+      created_count: run.created_count + counts.created,
+      updated_count: run.updated_count + counts.updated,
+      skipped_count: run.skipped_count + counts.skipped,
+      processed_count: run.processed_count + counts.processed,
+      errors,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", run.id);
+  if (error && !isMissingSyncTable(error)) throwQuery(error);
+};
+
+const parseWisproCursor = (cursor: string | null) => {
+  const [pageRaw, seen = ""] = String(cursor || "1").split(":");
+  return { page: Math.max(Number(pageRaw) || 1, 1), seen };
 };
 
 const syncWisproPage = async (
@@ -178,34 +343,62 @@ const syncWisproPage = async (
   organizationId: string,
   cursor: string | null,
 ): Promise<DirectorySyncResult> => {
-  const page = Math.max(Number(cursor) || 1, 1);
+  const parsedCursor = parseWisproCursor(cursor);
+  const page = parsedCursor.page;
   const listed = await withOrganizationWispro(organizationId, () =>
     listWisproClientsPage(page),
   );
+  const firstRecord = listed.records.find((record) => record && typeof record === "object") as
+    | Record<string, unknown>
+    | undefined;
+  const firstId = firstRecord ? readText(firstRecord, ["id", "client_id"]) : "";
+  if (parsedCursor.seen && firstId && parsedCursor.seen === firstId) {
+    return {
+      ...EMPTY,
+      page,
+      totalPages: listed.totalPages,
+      done: true,
+      nextCursor: null,
+    };
+  }
   const counts: DirectorySyncResult = {
     ...EMPTY,
     page,
     totalPages: listed.totalPages,
     processed: listed.records.length,
     done: listed.nextPage == null,
-    nextCursor: listed.nextPage ? String(listed.nextPage) : null,
+    nextCursor: listed.nextPage ? `${listed.nextPage}:${firstId}` : null,
     errors: [],
   };
-  const locals = await loadLocals(supabase, organizationId);
-  for (const record of listed.records) {
-    if (!record || typeof record !== "object") {
-      counts.skipped += 1;
-      continue;
-    }
-    const incoming = wisproIncoming(record as Record<string, unknown>);
-    if (!incoming) {
-      counts.skipped += 1;
-      continue;
-    }
-    await applyClient(supabase, organizationId, locals, incoming, counts);
+  const incoming = listed.records.flatMap((record) => {
+    if (!record || typeof record !== "object") return [];
+    const client = wisproIncoming(record as Record<string, unknown>);
+    return client ? [client] : [];
+  });
+  counts.skipped += listed.records.length - incoming.length;
+  const index = await loadMatches(
+    supabase,
+    organizationId,
+    {
+      wisproIds: incoming.map((client) => client.wisproId || ""),
+      cedulas: incoming.map((client) => cedulaDigits(client.cedula)),
+      saeIds: [],
+    },
+    false,
+  );
+  for (const client of incoming) {
+    await applyClient(supabase, organizationId, index, client, counts);
   }
-  counts.errors = counts.errors.slice(0, 8);
+  counts.errors = counts.errors.slice(0, 12);
   return counts;
+};
+
+const saeIdentityAvailable = async (supabase: SupabaseClient) => {
+  const { error } = await supabase.from("clients").select("sae_abonado_id").limit(1);
+  if (!error) return true;
+  const message = readQueryError(error, "");
+  if (message.includes("sae_abonado_id")) return false;
+  throw new Error(message || "No se pudo leer la identidad SAE");
 };
 
 const syncSaePage = async (
@@ -214,38 +407,51 @@ const syncSaePage = async (
   cursor: string | null,
 ): Promise<DirectorySyncResult> => {
   const config = await getOrganizationSaeConfig(organizationId);
+  const keepSaeId = await saeIdentityAvailable(supabase);
   const listed = await searchSaeAbonados(config, {
-    limit: 40,
+    limit: saePageLimit,
     cursor: cursor && cursor !== "start" ? cursor : null,
+  }).catch(async (error: unknown) => {
+    if (saePageLimit === 40) throw error;
+    saePageLimit = 40;
+    return searchSaeAbonados(config, {
+      limit: saePageLimit,
+      cursor: cursor && cursor !== "start" ? cursor : null,
+    });
   });
   const next = listed.pagination?.nextPageToken?.trim() || null;
+  const contracts = listed.data || [];
   const counts: DirectorySyncResult = {
     ...EMPTY,
-    processed: (listed.data || []).length,
+    processed: contracts.length,
     done: !next,
     nextCursor: next,
     errors: [],
   };
-  const locals = await loadLocals(supabase, organizationId);
-  for (const abonado of listed.data || []) {
-    const cedula = cedulaDigits(abonado.cedula);
-    await applyClient(
-      supabase,
-      organizationId,
-      locals,
-      {
-        name: abonado.nombreAbonado,
-        cedula: cedula || null,
-        phone: null,
-        zone: abonado.direccionServicio || null,
-        plan: null,
-        account: accountFromSaeContract(abonado.estadoContrato),
-        wisproId: null,
-      },
-      counts,
-    );
+  const incoming = contracts.map((abonado) => ({
+    name: abonado.nombreAbonado,
+    cedula: cedulaDigits(abonado.cedula) || null,
+    phone: null,
+    zone: abonado.direccionServicio || null,
+    plan: null,
+    account: accountFromSaeContract(abonado.estadoContrato),
+    wisproId: null,
+    saeAbonadoId: keepSaeId ? abonado.abonadoId?.trim() || null : null,
+  }));
+  const index = await loadMatches(
+    supabase,
+    organizationId,
+    {
+      wisproIds: [],
+      cedulas: incoming.map((client) => cedulaDigits(client.cedula)),
+      saeIds: incoming.map((client) => client.saeAbonadoId || ""),
+    },
+    keepSaeId,
+  );
+  for (const client of incoming) {
+    await applyClient(supabase, organizationId, index, client, counts);
   }
-  counts.errors = counts.errors.slice(0, 8);
+  counts.errors = counts.errors.slice(0, 12);
   return counts;
 };
 
@@ -254,9 +460,14 @@ export const syncClientDirectoryPage = async (
   organizationId: string,
   provider: DirectorySyncProvider,
   cursor: string | null,
+  runId: number | null = null,
 ) => {
-  if (provider === "wispro") {
-    return syncWisproPage(supabase, organizationId, cursor);
-  }
-  return syncSaePage(supabase, organizationId, cursor);
+  const run = await openSyncRun(supabase, organizationId, provider, runId);
+  const counts =
+    provider === "wispro"
+      ? await syncWisproPage(supabase, organizationId, cursor)
+      : await syncSaePage(supabase, organizationId, cursor);
+  counts.runId = run?.id ?? null;
+  await saveSyncRun(supabase, run, counts);
+  return counts;
 };

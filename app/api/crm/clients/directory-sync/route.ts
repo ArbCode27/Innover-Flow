@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { syncClientDirectoryPage } from "@/app/api/crm/_lib/client-directory-sync";
+import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import {
   canManageOrganization,
   CrmAuthError,
@@ -12,7 +13,10 @@ import { getSupabaseAdmin } from "../../_lib/supabase-admin";
 const bodySchema = z.object({
   provider: z.enum(["wispro", "sae"]),
   cursor: z.string().trim().nullable().optional(),
+  runId: z.number().int().positive().nullable().optional(),
 });
+
+export const maxDuration = 60;
 
 export const POST = async (request: NextRequest) => {
   try {
@@ -50,6 +54,7 @@ export const POST = async (request: NextRequest) => {
       context.organizationId,
       parsed.data.provider,
       parsed.data.cursor || null,
+      parsed.data.runId ?? null,
     );
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
@@ -59,9 +64,8 @@ export const POST = async (request: NextRequest) => {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "No se pudieron importar los clientes";
-    console.error("[CLIENT_DIRECTORY_SYNC]", message);
+    const message = readQueryError(error, "No se pudieron importar los clientes");
+    console.error("[CLIENT_DIRECTORY_SYNC]", error);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 };

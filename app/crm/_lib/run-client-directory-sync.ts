@@ -14,12 +14,38 @@ export type ClientDirectorySyncProgress = ClientDirectorySyncSummary & {
   message: string;
 };
 
+const MAX_PAGES = 500;
+
+type StoredSync = {
+  runId: number | null;
+  cursor: string | null;
+  summary: ClientDirectorySyncSummary;
+};
+
+const storageKey = (provider: "wispro" | "sae", organizationId?: string | null) =>
+  `innover.directory-sync.${organizationId || "org"}.${provider}`;
+
+const readStoredSync = (key: string): StoredSync | null => {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(key) || "null") as StoredSync | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
 export const runClientDirectorySync = async (
   provider: "wispro" | "sae",
   onProgress?: (progress: ClientDirectorySyncProgress) => void,
+  organizationId?: string | null,
 ): Promise<ClientDirectorySyncSummary> => {
-  let cursor: string | null = null;
-  const summary: ClientDirectorySyncSummary = {
+  const key = storageKey(provider, organizationId);
+  const stored = readStoredSync(key);
+  let cursor: string | null = stored?.cursor || null;
+  let runId: number | null = stored?.runId || null;
+  const summary: ClientDirectorySyncSummary = stored?.summary || {
     created: 0,
     updated: 0,
     skipped: 0,
@@ -27,8 +53,10 @@ export const runClientDirectorySync = async (
     errors: [],
   };
   const label = provider === "wispro" ? "Wispro" : "SAE";
+  const sourceLabel = provider === "sae" ? "contratos" : "clientes";
+  let finished = false;
 
-  for (let page = 0; page < 250; page += 1) {
+  for (let page = 0; page < MAX_PAGES; page += 1) {
     onProgress?.({
       ...summary,
       provider,
@@ -41,7 +69,7 @@ export const runClientDirectorySync = async (
     const response = await fetch("/api/crm/clients/directory-sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider, cursor }),
+      body: JSON.stringify({ provider, cursor, runId }),
     });
     const payload = (await response.json()) as ClientDirectorySyncSummary & {
       ok?: boolean;
@@ -49,6 +77,7 @@ export const runClientDirectorySync = async (
       nextCursor?: string | null;
       page?: number;
       totalPages?: number | null;
+      runId?: number | null;
       error?: string;
     };
     if (!response.ok || payload.ok === false) {
@@ -61,12 +90,19 @@ export const runClientDirectorySync = async (
     for (const error of payload.errors || []) {
       if (summary.errors.length < 8) summary.errors.push(error);
     }
+    runId = payload.runId || runId;
     const currentPage = payload.page || page + 1;
     const totalPages = payload.totalPages ?? null;
-    const done = Boolean(payload.done || !payload.nextCursor);
+    const done = Boolean(payload.done);
+    if (!done && !payload.nextCursor) {
+      throw new Error(
+        `La importación de ${label} se detuvo sin una página siguiente y quedó incompleta.`,
+      );
+    }
     const pageLabel = totalPages
       ? `Página ${currentPage} de ${totalPages}`
       : `Página ${currentPage}`;
+    const finishedMessage = `Listo. ${summary.processed} ${sourceLabel} revisados: ${summary.created} personas nuevas, ${summary.updated} actualizadas y ${summary.skipped} omitidas.`;
     onProgress?.({
       ...summary,
       provider,
@@ -74,11 +110,29 @@ export const runClientDirectorySync = async (
       totalPages,
       done,
       message: done
-        ? `Listo. ${summary.created} nuevos, ${summary.updated} actualizados y ${summary.skipped} omitidos.`
+        ? finishedMessage
         : `${pageLabel}: ${payload.created || 0} nuevos y ${payload.updated || 0} actualizados en este lote.`,
     });
-    if (done) break;
+    if (typeof sessionStorage !== "undefined") {
+      if (done) sessionStorage.removeItem(key);
+      else {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({ runId, cursor: payload.nextCursor || null, summary }),
+        );
+      }
+    }
+    if (done) {
+      finished = true;
+      break;
+    }
     cursor = payload.nextCursor || null;
+  }
+
+  if (!finished) {
+    throw new Error(
+      `La importación de ${label} llegó al tope de ${MAX_PAGES} páginas y quedó incompleta. Vuelve a ejecutarla para continuar.`,
+    );
   }
 
   return summary;

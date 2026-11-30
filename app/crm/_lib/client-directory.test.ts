@@ -30,6 +30,23 @@ describe("findDirectoryMatch", () => {
     assert.equal(result.match?.id, 4);
   });
 
+  it("keeps one person when a second SAE contract shares the cédula", () => {
+    const result = findDirectoryMatch(
+      [local({ id: 4, name: "Diego", cedula: "16346456", sae_abonado_id: "AB-1" })],
+      { cedula: "16346456", wisproId: null, saeAbonadoId: "AB-2" },
+    );
+    assert.equal(result.conflict, false);
+    assert.equal(result.match?.id, 4);
+  });
+
+  it("matches an abonado without cédula by the SAE id", () => {
+    const result = findDirectoryMatch(
+      [local({ id: 7, name: "Ana", sae_abonado_id: "AB-9" })],
+      { cedula: null, wisproId: null, saeAbonadoId: "AB-9" },
+    );
+    assert.equal(result.match?.id, 7);
+  });
+
   it("does not merge when cédula and Wispro point to different clients", () => {
     const result = findDirectoryMatch(
       [

@@ -249,7 +249,7 @@ const wisproGet = async (
   return payload;
 };
 
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 100;
 
 export const listWisproClientsPage = async (page: number) => {
   const payload = await wisproGet("/clients", {
@@ -270,9 +270,10 @@ export const listWisproClientsPage = async (page: number) => {
       }
     | undefined;
   const next = pagination?.next;
-  const shortPage = records.length === 0 || records.length < PAGE_SIZE;
-  const declaredEnd = Boolean(pagination) && (next == null || next === 0);
-  const done = shortPage || declaredEnd;
+  const nextPageNumber = Number(next);
+  const hasNextPage = Number.isFinite(nextPageNumber) && nextPageNumber > 0;
+  const declaredEnd = Boolean(pagination) && !hasNextPage;
+  const done = records.length === 0 || declaredEnd;
   const totalRaw =
     pagination?.total_pages ?? pagination?.pages ?? pagination?.totalPages;
   const totalPages = Number(totalRaw);

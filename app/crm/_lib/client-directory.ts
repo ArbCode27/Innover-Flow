@@ -9,6 +9,7 @@ export type DirectoryClient = {
   plan: string | null;
   account: ClientAccountStatus | null;
   wisproId: string | null;
+  saeAbonadoId?: string | null;
 };
 
 export type LocalClientRef = {
@@ -20,6 +21,7 @@ export type LocalClientRef = {
   plan: string | null;
   zone: string | null;
   account: string | null;
+  sae_abonado_id?: string | null;
 };
 
 export const cedulaDigits = (value: string | null | undefined) =>
@@ -49,12 +51,16 @@ export const accountFromSaeContract = (
 
 export const findDirectoryMatch = (
   locals: LocalClientRef[],
-  incoming: Pick<DirectoryClient, "cedula" | "wisproId">,
+  incoming: Pick<DirectoryClient, "cedula" | "wisproId" | "saeAbonadoId">,
 ): { match: LocalClientRef | null; conflict: boolean } => {
   const digits = cedulaDigits(incoming.cedula);
   const wisproId = incoming.wisproId?.trim() || "";
+  const saeAbonadoId = incoming.saeAbonadoId?.trim() || "";
   const byWispro = wisproId
     ? locals.find((client) => client.wispro_id === wisproId) || null
+    : null;
+  const bySae = saeAbonadoId
+    ? locals.find((client) => client.sae_abonado_id === saeAbonadoId) || null
     : null;
   const byCedula = digits
     ? locals.filter((client) => cedulaDigits(client.cedula) === digits)
@@ -62,10 +68,12 @@ export const findDirectoryMatch = (
 
   if (byCedula.length > 1) return { match: null, conflict: true };
   const cedulaMatch = byCedula[0] || null;
-  if (byWispro && cedulaMatch && byWispro.id !== cedulaMatch.id) {
-    return { match: null, conflict: true };
-  }
-  return { match: byWispro || cedulaMatch, conflict: false };
+  const hits = [byWispro, bySae, cedulaMatch].filter(
+    (client): client is LocalClientRef => Boolean(client),
+  );
+  const ids = new Set(hits.map((client) => client.id));
+  if (ids.size > 1) return { match: null, conflict: true };
+  return { match: hits[0] || null, conflict: false };
 };
 
 const placeholder = (value: string | null | undefined) => {
@@ -90,6 +98,11 @@ export const directoryPatch = (
 
   const wisproId = clean(incoming.wisproId);
   if (wisproId && !clean(existing.wispro_id)) patch.wispro_id = wisproId;
+
+  const saeAbonadoId = clean(incoming.saeAbonadoId);
+  if (saeAbonadoId && !clean(existing.sae_abonado_id)) {
+    patch.sae_abonado_id = saeAbonadoId;
+  }
 
   const zone = placeholder(incoming.zone);
   if (zone && !placeholder(existing.zone)) patch.zone = zone;
