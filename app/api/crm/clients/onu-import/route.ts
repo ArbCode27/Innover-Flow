@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  listOnusForClients,
+  listOrganizationClients,
+  readQueryError,
+} from "@/app/api/crm/_lib/onu-directory";
 import { parseOnuWorkbook } from "@/app/api/crm/_lib/onu-workbook";
 import { resolveOnuImportClient } from "@/app/crm/_lib/onu-import";
 import { getOnuBySN, getSmartOltConfig, parseSignalValue } from "@/lib/smartolt";
@@ -76,25 +81,11 @@ export const POST = async (request: NextRequest) => {
     }
 
     const supabase = getSupabaseAdmin();
-    const [clientsResult, onusResult] = await Promise.all([
-      supabase
-        .from("clients")
-        .select("id, name, cedula")
-        .eq("organization_id", context.organizationId),
-      supabase
-        .from("client_onus")
-        .select("id, client_id, sn, onu_external_id")
-        .eq("organization_id", context.organizationId),
-    ]);
-    if (clientsResult.error) throw clientsResult.error;
-    if (onusResult.error) throw onusResult.error;
-
-    const clients = (clientsResult.data || []).map((client) => ({
-      id: Number(client.id),
-      name: String(client.name || ""),
-      cedula: client.cedula ? String(client.cedula) : null,
-    }));
-    const onus = (onusResult.data || []) as OnuRow[];
+    const clients = await listOrganizationClients(supabase, context.organizationId);
+    const onus = (await listOnusForClients(
+      supabase,
+      clients.map((client) => client.id),
+    )) as OnuRow[];
 
     let linked = 0;
     let updated = 0;
@@ -152,7 +143,6 @@ export const POST = async (request: NextRequest) => {
       }
 
       const payload = {
-        organization_id: context.organizationId,
         client_id: target.client.id,
         onu_external_id: onu.unique_external_id,
         sn: (onu.sn || row.serial).trim().toUpperCase(),
@@ -164,14 +154,14 @@ export const POST = async (request: NextRequest) => {
       };
       const { data, error } = await supabase
         .from("client_onus")
-        .upsert(payload, { onConflict: "organization_id,onu_external_id" })
+        .upsert(payload, { onConflict: "onu_external_id" })
         .select("id, client_id, sn, onu_external_id")
         .single<OnuRow>();
       if (error || !data) {
         errors.push({
           row: row.row,
           name: target.client.name,
-          message: "No se pudo guardar el equipo.",
+          message: readQueryError(error, "No se pudo guardar el equipo."),
         });
         return;
       }
@@ -205,9 +195,8 @@ export const POST = async (request: NextRequest) => {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "No se pudo importar la plantilla";
-    console.error("[ONU_IMPORT]", message);
+    const message = readQueryError(error, "No se pudo importar la plantilla");
+    console.error("[ONU_IMPORT]", error);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 };

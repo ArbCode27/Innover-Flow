@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  listOnusForClients,
+  listOrganizationClients,
+  readQueryError,
+} from "@/app/api/crm/_lib/onu-directory";
 import { buildOnuTemplateBuffer } from "@/app/api/crm/_lib/onu-workbook";
 import {
   CrmAuthError,
@@ -6,37 +11,23 @@ import {
 } from "../../_lib/crm-auth-context";
 import { getSupabaseAdmin } from "../../_lib/supabase-admin";
 
+export const maxDuration = 60;
+
 export const GET = async (request: NextRequest) => {
   try {
     const context = await getCrmAuthContext(request);
     const supabase = getSupabaseAdmin();
-    const [clientsResult, onusResult] = await Promise.all([
-      supabase
-        .from("clients")
-        .select("id, name, cedula")
-        .eq("organization_id", context.organizationId)
-        .order("name", { ascending: true }),
-      supabase
-        .from("client_onus")
-        .select("client_id")
-        .eq("organization_id", context.organizationId),
-    ]);
-    if (clientsResult.error) throw clientsResult.error;
-    if (onusResult.error) throw onusResult.error;
-
-    const linkedIds = new Set(
-      (onusResult.data || [])
-        .map((row) => Number(row.client_id))
-        .filter((id) => Number.isInteger(id) && id > 0),
+    const clients = await listOrganizationClients(supabase, context.organizationId);
+    const onus = await listOnusForClients(
+      supabase,
+      clients.map((client) => client.id),
     );
-    const pending = (clientsResult.data || [])
-      .filter((client) => !linkedIds.has(Number(client.id)))
-      .map((client) => ({
-        id: Number(client.id),
-        name: String(client.name || "").trim(),
-        cedula: client.cedula ? String(client.cedula) : null,
-      }))
-      .filter((client) => client.name);
+    const linkedIds = new Set(
+      onus
+        .map((row) => row.client_id)
+        .filter((id): id is number => Number.isInteger(id) && id > 0),
+    );
+    const pending = clients.filter((client) => !linkedIds.has(client.id));
 
     const buffer = await buildOnuTemplateBuffer(pending);
     return new NextResponse(new Uint8Array(buffer), {
@@ -55,9 +46,8 @@ export const GET = async (request: NextRequest) => {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "No se pudo generar la plantilla";
-    console.error("[ONU_TEMPLATE]", message);
+    const message = readQueryError(error, "No se pudo generar la plantilla");
+    console.error("[ONU_TEMPLATE]", error);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 };
