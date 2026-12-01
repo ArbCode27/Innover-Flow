@@ -41,6 +41,7 @@ import { ResolveConversationDialog } from "./resolve-conversation-dialog";
 import { ConversationDetails } from "./conversation-details";
 import { ConversationHeader } from "./conversation-header";
 import { ConversationMessages } from "./conversation-messages";
+import { PaymentReceiptDialog } from "./payment-receipt-dialog";
 import { ConversationWelcomePanel } from "./conversation-welcome-panel";
 import { MessageComposer } from "./message-composer";
 
@@ -105,7 +106,7 @@ export const ConversationPanel = ({
   onSendMessage,
   onSendVoiceNote,
   onSendImage,
-  onProcessPaymentReceipt,
+  onProcessPaymentReceipt: _onProcessPaymentReceipt,
   onResendMessage,
   onAddNote,
   onTakeControl,
@@ -132,6 +133,8 @@ export const ConversationPanel = ({
   const [isFieldTicketOpen, setIsFieldTicketOpen] = useState(false);
   const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [receiptMessage, setReceiptMessage] = useState<Message | null>(null);
+  const [registeredReceiptIds, setRegisteredReceiptIds] = useState<number[]>([]);
 
   const clientDisplayName = client?.name || "Número desconocido";
   const isWisproLinked = Boolean(client?.wispro_id);
@@ -259,9 +262,23 @@ export const ConversationPanel = ({
           <UnknownClientBanner onOpenWispro={() => setIsWisproDialogOpen(true)} />
         ) : null}
         <ConversationMessages
-          messages={messages}
+          messages={messages.map((item) =>
+            registeredReceiptIds.includes(item.id)
+              ? {
+                  ...item,
+                  metadata: {
+                    ...(item.metadata || {}),
+                    payment_receipt_requested: true,
+                  },
+                }
+              : item,
+          )}
           isLoading={isMessagesLoading}
-          onProcessPaymentReceipt={onProcessPaymentReceipt}
+          onProcessPaymentReceipt={async (messageId) => {
+            setReceiptMessage(
+              messages.find((item) => item.id === messageId) || null,
+            );
+          }}
           onResendMessage={onResendMessage}
           canRegisterManualPayment={!manualPaymentBlockReason}
           manualPaymentBlockReason={manualPaymentBlockReason}
@@ -454,6 +471,19 @@ export const ConversationPanel = ({
         conversations={conversations}
         onOpenChange={setIsAssignDialogOpen}
         onAssign={handleAssignAgent}
+      />
+
+      <PaymentReceiptDialog
+        message={receiptMessage}
+        client={client}
+        onOpenChange={(open) => {
+          if (!open) setReceiptMessage(null);
+        }}
+        onRegistered={(messageId) => {
+          setRegisteredReceiptIds((current) =>
+            current.includes(messageId) ? current : [...current, messageId],
+          );
+        }}
       />
 
       <ResolveConversationDialog

@@ -1,11 +1,8 @@
-import { NextRequest, NextResponse, after } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { replyToConversationWithAi } from "@/app/api/crm/ai/_lib/reply-to-conversation";
 import { intakeCrmReceipt } from "@/app/api/crm/_lib/crm-payments";
-import { resolveLinkedClientIdentity } from "@/app/crm/_lib/client-profile-utils";
 import { getCrmAuthContext } from "@/app/api/crm/_lib/crm-auth-context";
-import { withOptionalOrganizationWispro } from "@/app/api/crm/_lib/wispro-api";
 
 const payloadSchema = z.object({
   messageId: z.coerce.number().int().positive(),
@@ -191,44 +188,31 @@ export async function POST(req: NextRequest) {
 
     let clientName: string | null = null;
     let phoneId: string | null = null;
-    let linkedIdentity: ReturnType<typeof resolveLinkedClientIdentity> = {
-      linked: false,
-      wisproId: null,
-      cedula: null,
-      name: null,
-    };
+    let cedula: string | null = null;
+    let saeAbonadoId: string | null = null;
 
     if (conversation.client_id) {
       const { data: client } = await supabase
         .from("clients")
-        .select("id, name, phone, wispro_id, envoicing")
+        .select("id, name, phone, cedula, sae_abonado_id")
         .eq("id", conversation.client_id)
         .eq("organization_id", context.organizationId)
         .maybeSingle<{
           id: number;
           name: string | null;
           phone: string | null;
-          wispro_id: string | null;
-          envoicing: string | null;
+          cedula: string | null;
+          sae_abonado_id: string | null;
         }>();
-      linkedIdentity = resolveLinkedClientIdentity(client);
-      clientName = linkedIdentity.name || client?.name?.trim() || null;
+      clientName = client?.name?.trim() || null;
       phoneId = client?.phone?.trim() || null;
+      cedula = client?.cedula?.replace(/\D/g, "") || null;
+      saeAbonadoId = client?.sae_abonado_id?.trim() || null;
     }
 
-    if (!linkedIdentity.linked || !linkedIdentity.wisproId) {
+    if (!cedula) {
       return NextResponse.json(
-        { error: "Vincula el cliente antes de registrar el pago" },
-        { status: 409 },
-      );
-    }
-
-    if (!linkedIdentity.cedula) {
-      return NextResponse.json(
-        {
-          error:
-            "El cliente vinculado no tiene cédula. Vuelve a asociarlo.",
-        },
+        { error: "Elige el abonado de SAE antes de registrar el pago" },
         { status: 409 },
       );
     }
@@ -240,8 +224,7 @@ export async function POST(req: NextRequest) {
       messageId: message.id,
       submittedByAgentId: agentId,
       clientName,
-      cedula: linkedIdentity.cedula,
-      wisproClientId: linkedIdentity.wisproId,
+      cedula,
       phoneId,
       receiptMediaUrl: fileUrl,
       source: "advisor",
@@ -250,7 +233,7 @@ export async function POST(req: NextRequest) {
         requested_by_agent_id: agentId,
         requested_from_message_id: message.id,
         intake_at: new Date().toISOString(),
-        linked_wispro_id: linkedIdentity.wisproId,
+        sae_abonado_id: saeAbonadoId,
       },
     });
 
@@ -286,7 +269,7 @@ export async function POST(req: NextRequest) {
         alreadyProcessed: true,
         messageId: message.id,
         paymentId: intake.payment?.id ?? null,
-        engine: "ai",
+        engine: "sae",
       });
     }
 
@@ -295,7 +278,7 @@ export async function POST(req: NextRequest) {
       payment_receipt_requested: true,
       payment_receipt_requested_at: new Date().toISOString(),
       payment_receipt_requested_by: agentId,
-      payment_receipt_engine: "ai",
+      payment_receipt_engine: "sae",
       crm_payment_id: intake.payment?.id ?? null,
     };
 
@@ -316,43 +299,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Run AI after response so the UI stays snappy; forceRun allows human_mode chats.
-    after(async () => {
-      try {
-        const result = await withOptionalOrganizationWispro(
-          context.organizationId,
-          () =>
-            replyToConversationWithAi(supabase, {
-              conversationId,
-              triggerMessageId: message.id,
-              forceRun: true,
-              paymentRequestedByAgentId: agentId,
-            }),
-        );
-
-        console.log("[PROCESS_RECEIPT] ai_finished", {
-          conversationId,
-          messageId: message.id,
-          ok: result.ok,
-          reason: result.reason,
-          action: result.action ?? null,
-        });
-      } catch (error) {
-        console.error("[PROCESS_RECEIPT] ai_failed", {
-          conversationId,
-          messageId: message.id,
-          error: error instanceof Error ? error.message : "unknown_error",
-        });
-      }
-    });
-
     return NextResponse.json({
       success: true,
       alreadyProcessed: false,
       messageId: message.id,
       paymentId: intake.payment?.id ?? null,
-      engine: "ai",
-      scheduled: true,
+      engine: "sae",
+      scheduled: false,
     });
   } catch (error) {
     if (

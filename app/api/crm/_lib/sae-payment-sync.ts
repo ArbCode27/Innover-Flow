@@ -7,6 +7,7 @@ import {
 } from "@/lib/sae-cuentas";
 import type { CrmPayment } from "./crm-payments";
 import { isIntegrationConnected } from "./organization-integrations";
+import { getSupabaseAdmin } from "./supabase-admin";
 import {
   getOrganizationSaeConfig,
   getSaeCuentasBancarias,
@@ -123,11 +124,29 @@ const loadSaeConfig = async (organizationId: string) => {
   try {
     return await getOrganizationSaeConfig(organizationId);
   } catch (error) {
+    const parentId = await readParentOrganizationId(organizationId);
+    if (parentId) {
+      try {
+        return await getOrganizationSaeConfig(parentId);
+      } catch {
+        // The franchise and its parent are both disconnected.
+      }
+    }
     throw new SaePaymentSyncError(
       error instanceof Error ? error.message : "La facturación no está conectada",
       409,
     );
   }
+};
+
+const readParentOrganizationId = async (organizationId: string) => {
+  const { data } = await getSupabaseAdmin()
+    .from("organizations")
+    .select("parent_organization_id")
+    .eq("id", organizationId)
+    .maybeSingle<{ parent_organization_id: string | null }>();
+  const parentId = data?.parent_organization_id?.trim() || "";
+  return parentId && parentId !== organizationId ? parentId : null;
 };
 
 const saeErrorMessage = (error: unknown, fallback: string) => {
