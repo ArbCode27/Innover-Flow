@@ -9,6 +9,7 @@ import {
   type DirectoryClient,
   type LocalClientRef,
 } from "@/app/crm/_lib/client-directory";
+import { claimImportedFranchiseClients } from "@/app/api/crm/_lib/claim-franchise-clients";
 import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import {
   getOrganizationSaeConfig,
@@ -441,6 +442,12 @@ const syncSaePage = async (
   franchise: string | null,
   credentialsOrganizationId: string,
 ): Promise<DirectorySyncResult> => {
+  const claimWarning = await claimImportedFranchiseClients(supabase, {
+    writeOrganizationId: organizationId,
+    credentialsOrganizationId,
+    franchise,
+    cursor,
+  });
   const config = await getOrganizationSaeConfig(credentialsOrganizationId);
   const keepSaeId = await clientColumnAvailable(supabase, "sae_abonado_id");
   const keepFranquicia = await clientColumnAvailable(supabase, "franquicia");
@@ -471,7 +478,7 @@ const syncSaePage = async (
     processed: contracts.length,
     done: !next,
     nextCursor: next,
-    errors: [],
+    errors: claimWarning ? [claimWarning] : [],
   };
   const incoming = contracts.map((abonado) => ({
     name: abonado.nombreAbonado,

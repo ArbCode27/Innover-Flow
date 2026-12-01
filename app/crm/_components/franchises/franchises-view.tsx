@@ -30,6 +30,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CRM_BADGE_TONES, CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
+import {
+  formatFranchiseClaimMessage,
+  type FranchiseClaimCounts,
+} from "../../_lib/franchise-claim";
 import type { FranchiseOption, OrganizationRole } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
@@ -175,12 +179,18 @@ export const FranchisesView = ({
             : { email: draft.loginEmail.trim(), password: draft.loginPassword },
         }),
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as {
+        error?: string;
+        claim?: FranchiseClaimCounts;
+        claimError?: string | null;
+      };
       if (!response.ok) {
         toast.error(payload.error || "No se pudo guardar la franquicia");
         return;
       }
-      toast.success(draft.id ? "Franquicia actualizada" : "Franquicia creada");
+      const base = draft.id ? "Franquicia actualizada" : "Franquicia creada";
+      toast.success(formatFranchiseClaimMessage(base, payload.claim));
+      if (payload.claimError) toast.error(payload.claimError);
       setDraft(null);
       await loadFranchises();
     } finally {
@@ -487,7 +497,7 @@ export const FranchisesView = ({
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Editar franquicia" : "Nueva franquicia"}</DialogTitle>
             <DialogDescription>
-              El nombre SAE debe coincidir con franquiciaNombre. Cada franquicia opera con sus propias credenciales.
+              El nombre SAE debe coincidir con franquiciaNombre. Al guardar, esta franquicia recibe los clientes que ya estaban en la principal con ese nombre.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -732,7 +742,7 @@ export const FranchisesView = ({
           <DialogHeader>
             <DialogTitle>Eliminar {pendingDelete?.name}</DialogTitle>
             <DialogDescription>
-              El padrón marca {formatCount(pendingDelete?.clientCount)} clientes de {pendingDelete?.name}. Eliminar quita la organización. Los clientes que todavía están en la principal no se borran.
+              Se elimina {pendingDelete?.name} y, con ella, sus {formatCount(pendingDelete?.clientCount)} clientes, chats, tickets y pagos.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -19,6 +19,11 @@ import {
 import { requireAppRealtimePayload } from "../_lib/realtime-payload";
 import { toSessionClientDto } from "../_lib/app-client-dtos";
 import type { AppClientRow } from "../_lib/load-app-client";
+import {
+  APP_ORGANIZATION_PROFILE_COLUMNS,
+  toAppOrganizationProfile,
+  type AppOrganizationProfileSource,
+} from "../_lib/organization-profile";
 
 const sessionRequestSchema = z.object({
   action: z
@@ -91,12 +96,13 @@ export const POST = async (request: NextRequest) => {
 
       // Resolver la organización para el registro
       let targetOrgId: string | null = null;
-      let targetOrgData: { id: string; name: string; slug: string; status: string } | null = null;
+      let targetOrgData: (AppOrganizationProfileSource & { status: string }) | null =
+        null;
 
       if (organization_slug) {
         const { data: orgBySlug, error: orgErr } = await supabase
           .from("organizations")
-          .select("id, name, slug, status")
+          .select(APP_ORGANIZATION_PROFILE_COLUMNS)
           .eq("slug", organization_slug)
           .eq("status", "active")
           .maybeSingle();
@@ -115,7 +121,7 @@ export const POST = async (request: NextRequest) => {
         // Tomar la primera organización activa disponible
         const { data: defaultOrg, error: defOrgErr } = await supabase
           .from("organizations")
-          .select("id, name, slug, status")
+          .select(APP_ORGANIZATION_PROFILE_COLUMNS)
           .eq("status", "active")
           .order("created_at", { ascending: true })
           .limit(1)
@@ -164,7 +170,7 @@ export const POST = async (request: NextRequest) => {
         if (client.organization_id !== targetOrgId) {
           const { data: clientOrg } = await supabase
             .from("organizations")
-            .select("id, name, slug, status")
+            .select(APP_ORGANIZATION_PROFILE_COLUMNS)
             .eq("id", client.organization_id)
             .maybeSingle();
           if (clientOrg) {
@@ -224,11 +230,7 @@ export const POST = async (request: NextRequest) => {
       return NextResponse.json({
         token,
         role: "customer",
-        organization: {
-          id: targetOrgData.id,
-          name: targetOrgData.name,
-          slug: targetOrgData.slug,
-        },
+        organization: toAppOrganizationProfile(targetOrgData),
         client: toSessionClientDto(client as AppClientRow),
         technician: null,
         conversation: {
@@ -331,7 +333,7 @@ export const POST = async (request: NextRequest) => {
 
       const { data: organization, error: orgError } = await supabase
         .from("organizations")
-        .select("id, name, slug, status")
+        .select(APP_ORGANIZATION_PROFILE_COLUMNS)
         .eq("id", technician.organization_id)
         .maybeSingle();
 
@@ -379,11 +381,9 @@ export const POST = async (request: NextRequest) => {
       return NextResponse.json({
         token,
         role,
-        organization: {
-          id: organization.id,
-          name: organization.name,
-          slug: organization.slug,
-        },
+        organization: toAppOrganizationProfile(
+          organization as AppOrganizationProfileSource,
+        ),
         client: null,
         technician: {
           id: technician.id,
@@ -401,7 +401,7 @@ export const POST = async (request: NextRequest) => {
     // Localizar automáticamente la organización del cliente
     const { data: organization, error: orgError } = await supabase
       .from("organizations")
-      .select("id, name, slug, status")
+      .select(APP_ORGANIZATION_PROFILE_COLUMNS)
       .eq("id", client.organization_id)
       .maybeSingle();
 
@@ -460,11 +460,9 @@ export const POST = async (request: NextRequest) => {
     return NextResponse.json({
       token,
       role: "customer",
-      organization: {
-        id: organization.id,
-        name: organization.name,
-        slug: organization.slug,
-      },
+      organization: toAppOrganizationProfile(
+        organization as AppOrganizationProfileSource,
+      ),
       client: toSessionClientDto(client as AppClientRow),
       technician: null,
       conversation: {

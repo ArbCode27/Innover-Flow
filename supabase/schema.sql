@@ -707,6 +707,12 @@ CREATE TABLE IF NOT EXISTS public.organization_sae_accounts (
   is_active boolean NOT NULL DEFAULT true,
   sort_order integer NOT NULL DEFAULT 0,
   synced_at timestamptz NOT NULL DEFAULT now(),
+  app_method text
+    CHECK (app_method IS NULL OR app_method IN ('pago_movil', 'transferencia')),
+  phone text,
+  document text,
+  holder_name text,
+  notes text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (organization_id, id_cuba)

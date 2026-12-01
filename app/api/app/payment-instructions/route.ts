@@ -7,6 +7,10 @@ import {
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import { isPaymentMethodKey } from "@/app/crm/_lib/payment-methods";
 import { listOrganizationSaeAccounts } from "@/app/api/crm/_lib/sae-accounts";
+import {
+  toSaeAppPaymentMethod,
+  type SaeAppPaymentMethod,
+} from "@/app/crm/_lib/sae-account-payments";
 import { getAppCustomerAuthContext } from "../_lib/app-auth";
 import {
   APP_ERROR_CODES,
@@ -52,38 +56,32 @@ export const GET = async (request: NextRequest) => {
       throw error;
     }
 
+    const saeMethods = (
+      await listOrganizationSaeAccounts(supabase, session.organizationId, {
+        activeOnly: true,
+      })
+    )
+      .map(toSaeAppPaymentMethod)
+      .filter((method): method is SaeAppPaymentMethod => method !== null);
+
     if (methodParam) {
       const match = isPaymentMethodKey(methodParam)
         ? getPaymentMethodByKey(methods, methodParam)
         : null;
+      const imported =
+        methodParam === "pago_movil" || methodParam === "transferencia"
+          ? saeMethods.filter((method) => method.method_key === methodParam)
+          : [];
       return NextResponse.json(
         {
-          methods: match ? [toAppPaymentMethodDto(match)] : [],
+          methods: [
+            ...(match ? [toAppPaymentMethodDto(match)] : []),
+            ...imported,
+          ],
         },
         { headers: CACHE_HEADERS },
       );
     }
-
-    const saeAccounts = await listOrganizationSaeAccounts(
-      supabase,
-      session.organizationId,
-      { activeOnly: true },
-    );
-    const saeMethods = saeAccounts
-      .filter((account) => account.numero_cuenta)
-      .map((account) => ({
-        id: `sae:${account.id_cuba}`,
-        title: account.receptor_bank || account.banco,
-        description: "Cuenta registrada en SAE",
-        bank_name: account.banco,
-        currency: "VES" as const,
-        source: "sae" as const,
-        fields: [
-          { label: "Banco", value: account.banco },
-          { label: "Número de cuenta", value: account.numero_cuenta },
-        ],
-        updated_at: account.synced_at || null,
-      }));
 
     return NextResponse.json(
       {

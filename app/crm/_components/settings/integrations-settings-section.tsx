@@ -619,7 +619,7 @@ const SaeCard = ({
                   <DialogHeader>
                     <DialogTitle>Importar clientes de SAE</DialogTitle>
                     <DialogDescription>
-                      Elige una franquicia para importarla con sus propias credenciales SAE. Si eliges todas, se usa la SAE de la principal y cada abonado entra en su franquicia.
+                      Elige una franquicia para importarla con sus propias credenciales SAE. Si eliges todas, se usa la SAE de la principal: cada abonado entra en su franquicia y los clientes que ya estaban en la principal con ese nombre pasan a la hija.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-2">
@@ -651,8 +651,8 @@ const SaeCard = ({
                       {loadingFranchises
                         ? "Cargando el listado de franquicias…"
                         : franchiseOptions.length
-                          ? `${franchiseOptions.length} franquicias en esta sucursal.`
-                          : "Todavía no hay franquicias guardadas. La primera importación puede traer todas."}
+                          ? `${franchiseOptions.length} franquicias en esta sucursal. Los clientes ya importados en la principal pasan a cada hija al importar.`
+                          : "Todavía no hay franquicias guardadas. La primera importación puede traer todas a la principal."}
                     </p>
                   </div>
                   <DialogFooter>

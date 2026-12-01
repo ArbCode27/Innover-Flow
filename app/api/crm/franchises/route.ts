@@ -17,7 +17,7 @@ import { getInitials } from "@/app/crm/_lib/formatters";
 import { encryptIntegrationSecret } from "../_lib/integration-secrets";
 import { readQueryError } from "../_lib/onu-directory";
 import { hashPassword } from "../_lib/password";
-import { selectAllPages } from "../_lib/paged-select";
+import { claimFranchiseClients } from "../_lib/claim-franchise-clients";
 import { syncOrganizationSaeAccounts } from "../_lib/sae-accounts";
 import { serializeSaeSecret, verifySae } from "../_lib/sae-api";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
@@ -105,41 +105,29 @@ const countByOrganization = async (
   return new Map(pairs);
 };
 
-const sameFranchiseName = (left: string | null | undefined, right: string) =>
-  String(left || "").trim().localeCompare(right.trim(), "es", { sensitivity: "accent" }) === 0;
-
-const countClientsForFranchises = async (
+const claimFranchisePadron = async (
   supabase: ReturnType<typeof getSupabaseAdmin>,
   parentOrganizationId: string,
-  franchises: Array<{ id: string; name: string; saeFranchiseName: string | null }>,
+  franchiseId: string,
+  franchiseName: string,
 ) => {
-  const ids = franchises.map((item) => item.id);
-  const owned = await countByOrganization(supabase, "clients", ids);
-  let labeled: Array<{ organization_id: string; franquicia: string | null }> = [];
   try {
-    labeled = await selectAllPages(async (from, to) => {
-      const result = await supabase
-        .from("clients")
-        .select("organization_id, franquicia")
-        .eq("organization_id", parentOrganizationId)
-        .order("id", { ascending: true })
-        .range(from, to);
-      return {
-        data: result.data as Array<{ organization_id: string; franquicia: string | null }> | null,
-        error: result.error,
-      };
-    });
+    return {
+      claim: await claimFranchiseClients(
+        supabase,
+        parentOrganizationId,
+        franchiseId,
+        franchiseName,
+      ),
+      claimError: null as string | null,
+    };
   } catch (error) {
-    if (!readQueryError(error, "").includes("franquicia")) throw error;
+    console.error("[CRM_FRANCHISES] claim_failed", error);
+    return {
+      claim: { moved: 0, merged: 0, skipped: 0 },
+      claimError: readQueryError(error, "No se pudieron pasar los clientes a la franquicia"),
+    };
   }
-
-  const counts = new Map<string, number>();
-  for (const franchise of franchises) {
-    const name = franchise.saeFranchiseName || franchise.name;
-    const onParent = labeled.filter((row) => sameFranchiseName(row.franquicia, name)).length;
-    counts.set(franchise.id, onParent + (owned.get(franchise.id) || 0));
-  }
-  return counts;
 };
 
 export const GET = async (request: NextRequest) => {
@@ -168,7 +156,7 @@ export const GET = async (request: NextRequest) => {
     const [organizations, clientCounts, conversationCounts, paymentCounts, integrations, logins] =
       await Promise.all([
         supabase.from("organizations").select("id, status").in("id", ids),
-        countClientsForFranchises(supabase, context.organizationId, scope.franchises),
+        countByOrganization(supabase, "clients", ids),
         countByOrganization(supabase, "conversations", ids, ["abierto", "proceso"]),
         countByOrganization(supabase, "crm_payments", ids, "EN_PROCESO"),
         supabase
@@ -514,6 +502,12 @@ export const POST = async (request: NextRequest) => {
       await supabase.from("organizations").delete().eq("id", created.id);
       throw connectError;
     }
+    const claimed = await claimFranchisePadron(
+      supabase,
+      context.organizationId,
+      created.id,
+      String(created.sae_franchise_name || parsed.data.saeFranchiseName),
+    );
     return NextResponse.json({
       ok: true,
       franchise: {
@@ -521,6 +515,7 @@ export const POST = async (request: NextRequest) => {
         name: created.name,
         saeFranchiseName: created.sae_franchise_name,
       },
+      ...claimed,
     });
   } catch (error) {
     return handleError(error);
@@ -569,6 +564,12 @@ export const PATCH = async (request: NextRequest) => {
     if (parsed.data.login) {
       await ensureFranchiseLogin(supabase, context.organizationId, data, parsed.data.login);
     }
+    const claimed = await claimFranchisePadron(
+      supabase,
+      context.organizationId,
+      data.id,
+      String(data.sae_franchise_name || parsed.data.saeFranchiseName),
+    );
     return NextResponse.json({
       ok: true,
       franchise: {
@@ -576,6 +577,7 @@ export const PATCH = async (request: NextRequest) => {
         name: data.name,
         saeFranchiseName: data.sae_franchise_name,
       },
+      ...claimed,
     });
   } catch (error) {
     return handleError(error);

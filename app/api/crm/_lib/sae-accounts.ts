@@ -1,37 +1,55 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  isSaeAccountPaymentUse,
+  type SaeAccountPaymentUse,
+  type SaeBankAccount,
+} from "@/app/crm/_lib/sae-account-payments";
 import { normalizeReceptorBank } from "@/app/crm/_lib/payments";
 import type { SaeCuentaBancaria } from "@/lib/sae-cuentas";
 import { getSaeCuentasBancarias, type SaeConfig } from "@/lib/sae";
 
-export type OrganizationSaeAccount = {
-  id: string;
-  organization_id: string;
-  id_cuba: string;
-  banco: string;
-  numero_cuenta: string;
-  receptor_bank: string;
-  is_active: boolean;
-  sort_order: number;
-  synced_at: string;
-};
+export type OrganizationSaeAccount = SaeBankAccount;
+
+const ACCOUNT_COLUMNS =
+  "id, organization_id, id_cuba, banco, numero_cuenta, receptor_bank, is_active, sort_order, synced_at, updated_at, app_method, phone, document, holder_name, notes";
+
+const LEGACY_ACCOUNT_COLUMNS =
+  "id, organization_id, id_cuba, banco, numero_cuenta, receptor_bank, is_active, sort_order, synced_at";
 
 export type SaeAccountSyncResult = {
   accounts: OrganizationSaeAccount[];
   error: string | null;
 };
 
+const errorCode = (error: unknown) =>
+  typeof error === "object" && error && "code" in error
+    ? String((error as { code?: string }).code || "")
+    : "";
+
 const isMissingTable = (error: unknown) => {
-  const code =
-    typeof error === "object" && error && "code" in error
-      ? String((error as { code?: string }).code || "")
-      : "";
+  const code = errorCode(error);
   return code === "PGRST205" || code === "42P01";
+};
+
+const isMissingPaymentUseColumn = (error: unknown) => {
+  const code = errorCode(error);
+  const message =
+    typeof error === "object" && error && "message" in error
+      ? String((error as { message?: string }).message || "")
+      : "";
+  return code === "42703" || /app_method|holder_name/.test(message);
+};
+
+const nullableText = (value: unknown) => {
+  const text = String(value ?? "").trim();
+  return text || null;
 };
 
 const mapRow = (row: Record<string, unknown>): OrganizationSaeAccount | null => {
   const idCuba = String(row.id_cuba || "").trim();
   const banco = String(row.banco || "").trim();
   if (!idCuba || !banco) return null;
+  const syncedAt = String(row.synced_at || "");
   return {
     id: String(row.id || ""),
     organization_id: String(row.organization_id || ""),
@@ -41,7 +59,13 @@ const mapRow = (row: Record<string, unknown>): OrganizationSaeAccount | null => 
     receptor_bank: String(row.receptor_bank || banco).trim() || banco,
     is_active: row.is_active !== false,
     sort_order: Number.isFinite(Number(row.sort_order)) ? Number(row.sort_order) : 0,
-    synced_at: String(row.synced_at || ""),
+    synced_at: syncedAt,
+    updated_at: String(row.updated_at || syncedAt),
+    app_method: isSaeAccountPaymentUse(row.app_method) ? row.app_method : null,
+    phone: nullableText(row.phone),
+    document: nullableText(row.document),
+    holder_name: nullableText(row.holder_name),
+    notes: nullableText(row.notes),
   };
 };
 
@@ -63,16 +87,15 @@ export const uniqueReceptorBanks = (
   return banks;
 };
 
-export const listOrganizationSaeAccounts = async (
+const queryOrganizationSaeAccounts = (
   supabase: SupabaseClient,
   organizationId: string,
+  columns: string,
   options?: { activeOnly?: boolean },
-): Promise<OrganizationSaeAccount[]> => {
+) => {
   let query = supabase
     .from("organization_sae_accounts")
-    .select(
-      "id, organization_id, id_cuba, banco, numero_cuenta, receptor_bank, is_active, sort_order, synced_at",
-    )
+    .select(columns)
     .eq("organization_id", organizationId)
     .order("sort_order", { ascending: true });
 
@@ -80,15 +103,120 @@ export const listOrganizationSaeAccounts = async (
     query = query.eq("is_active", true);
   }
 
-  const { data, error } = await query;
+  return query;
+};
+
+export const listOrganizationSaeAccounts = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  options?: { activeOnly?: boolean },
+): Promise<OrganizationSaeAccount[]> => {
+  let { data, error } = await queryOrganizationSaeAccounts(
+    supabase,
+    organizationId,
+    ACCOUNT_COLUMNS,
+    options,
+  );
+
+  if (error && isMissingPaymentUseColumn(error)) {
+    ({ data, error } = await queryOrganizationSaeAccounts(
+      supabase,
+      organizationId,
+      LEGACY_ACCOUNT_COLUMNS,
+      options,
+    ));
+  }
+
   if (error) {
     if (isMissingTable(error)) return [];
     throw error;
   }
 
-  return (data || [])
-    .map((row) => mapRow(row as Record<string, unknown>))
+  return ((data || []) as unknown as Record<string, unknown>[])
+    .map((row) => mapRow(row))
     .filter((row): row is OrganizationSaeAccount => Boolean(row));
+};
+
+export type SaeAccountPaymentUpdate = {
+  idCuba: string;
+  appMethod: SaeAccountPaymentUse | null;
+  phone?: string | null;
+  document?: string | null;
+  holderName?: string | null;
+  notes?: string | null;
+};
+
+export const updateOrganizationSaeAccountUse = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  input: SaeAccountPaymentUpdate,
+): Promise<OrganizationSaeAccount> => {
+  const accounts = await listOrganizationSaeAccounts(supabase, organizationId);
+  const current = accounts.find((account) => account.id_cuba === input.idCuba);
+  if (!current) {
+    throw Object.assign(new Error("Esa cuenta de SAE no está importada"), {
+      status: 404,
+    });
+  }
+
+  if (input.appMethod === "transferencia" && !current.numero_cuenta) {
+    throw Object.assign(
+      new Error("SAE no tiene número de cuenta para publicar esta transferencia"),
+      { status: 400 },
+    );
+  }
+
+  const phone = nullableText(input.phone);
+  const document = nullableText(input.document);
+  const holderName = nullableText(input.holderName);
+  if (input.appMethod === "pago_movil" && (!phone || !document || !holderName)) {
+    throw Object.assign(
+      new Error("El pago móvil necesita teléfono, cédula o RIF y titular"),
+      { status: 400 },
+    );
+  }
+
+  const now = new Date().toISOString();
+  const patch =
+    input.appMethod === "pago_movil"
+      ? {
+          app_method: input.appMethod,
+          phone,
+          document,
+          holder_name: holderName,
+          notes: nullableText(input.notes),
+          updated_at: now,
+        }
+      : {
+          app_method: input.appMethod,
+          updated_at: now,
+        };
+
+  const { data, error } = await supabase
+    .from("organization_sae_accounts")
+    .update(patch)
+    .eq("organization_id", organizationId)
+    .eq("id_cuba", input.idCuba)
+    .select(ACCOUNT_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingPaymentUseColumn(error)) {
+      throw Object.assign(
+        new Error(
+          "Falta aplicar la migración de uso de cuentas SAE en Supabase.",
+        ),
+        { status: 503 },
+      );
+    }
+    throw error;
+  }
+
+  const mapped = data ? mapRow(data as unknown as Record<string, unknown>) : null;
+  if (!mapped) {
+    throw new Error("No se pudo guardar el uso de la cuenta SAE");
+  }
+  return mapped;
 };
 
 const accountRows = (
