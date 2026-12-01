@@ -16,9 +16,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  resolveBillingSystem,
+  type BillingConnections,
+  type BillingSystem,
+} from "../../_lib/billing-system";
 import { CRM_KNOWN_PAYMENT_BANKS } from "../../_lib/payments";
 import { saeSearchQuery } from "../../_lib/sae-abonado-query";
-import type { Client, Message } from "../../_lib/types";
+import type { Client, Message, WisproSearchResult } from "../../_lib/types";
+import { wisproService } from "../../_lib/wispro-service";
 
 type SaeChoice = {
   abonadoId: string;
@@ -28,9 +34,18 @@ type SaeChoice = {
   estadoContrato: string;
 };
 
+type WisproChoice = {
+  wisproId: string;
+  cedula: string;
+  nombre: string;
+  result: WisproSearchResult | null;
+};
+
 type PaymentReceiptDialogProps = {
   message: Message | null;
   client: Client | null;
+  connections: BillingConnections & { ready: boolean };
+  onAssociateWispro: (result: WisproSearchResult) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onRegistered: (messageId: number) => void;
 };
@@ -43,7 +58,7 @@ const todayIso = () =>
     day: "2-digit",
   }).format(new Date());
 
-const choiceFromClient = (client: Client): SaeChoice | null => {
+const saeChoiceFromClient = (client: Client): SaeChoice | null => {
   const abonadoId = client.sae_abonado_id?.trim();
   if (!abonadoId) return null;
   return {
@@ -55,17 +70,33 @@ const choiceFromClient = (client: Client): SaeChoice | null => {
   };
 };
 
+const wisproChoiceFromClient = (client: Client): WisproChoice | null => {
+  const wisproId = client.wispro_id?.trim();
+  if (!wisproId) return null;
+  return {
+    wisproId,
+    cedula: client.cedula || "",
+    nombre: client.name,
+    result: null,
+  };
+};
+
 export const PaymentReceiptDialog = ({
   message,
   client,
+  connections,
+  onAssociateWispro,
   onOpenChange,
   onRegistered,
 }: PaymentReceiptDialogProps) => {
+  const [preference, setPreference] = useState<BillingSystem | null>(null);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SaeChoice[]>([]);
+  const [saeResults, setSaeResults] = useState<SaeChoice[]>([]);
+  const [wisproResults, setWisproResults] = useState<WisproSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SaeChoice | null>(null);
+  const [saeSelected, setSaeSelected] = useState<SaeChoice | null>(null);
+  const [wisproSelected, setWisproSelected] = useState<WisproChoice | null>(null);
   const [amountBs, setAmountBs] = useState("");
   const [amountUsd, setAmountUsd] = useState("");
   const [bank, setBank] = useState<string>(CRM_KNOWN_PAYMENT_BANKS[0]);
@@ -77,12 +108,25 @@ export const PaymentReceiptDialog = ({
   const [notifyClient, setNotifyClient] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const lockedSystem = resolveBillingSystem({
+    wisproId: client?.wispro_id,
+    saeAbonadoId: client?.sae_abonado_id,
+    connections,
+    preference: null,
+  });
+  const system = lockedSystem ?? preference;
+  const showSelector =
+    connections.ready && connections.wispro && connections.sae && lockedSystem === null;
+
   useEffect(() => {
     if (!message) return;
+    setPreference(null);
     setQuery("");
-    setResults([]);
+    setSaeResults([]);
+    setWisproResults([]);
     setSearchError(null);
-    setSelected(client ? choiceFromClient(client) : null);
+    setSaeSelected(client ? saeChoiceFromClient(client) : null);
+    setWisproSelected(client ? wisproChoiceFromClient(client) : null);
     setAmountBs("");
     setAmountUsd("");
     setBank(CRM_KNOWN_PAYMENT_BANKS[0]);
@@ -97,7 +141,7 @@ export const PaymentReceiptDialog = ({
   useEffect(() => {
     const abonadoId = client?.sae_abonado_id?.trim();
     const cedula = client?.cedula?.replace(/\D/g, "") || "";
-    if (!message || !abonadoId || cedula.length < 4) return;
+    if (!message || system !== "sae" || !abonadoId || cedula.length < 4) return;
     let cancelled = false;
     const loadLinked = async () => {
       try {
@@ -115,11 +159,9 @@ export const PaymentReceiptDialog = ({
             estadoContrato: string;
           }>;
         };
-        const match = (payload.data || []).find(
-          (item) => item.abonadoId === abonadoId,
-        );
+        const match = (payload.data || []).find((item) => item.abonadoId === abonadoId);
         if (cancelled || !response.ok || !match) return;
-        setSelected({
+        setSaeSelected({
           abonadoId: match.abonadoId,
           nroContrato: match.nroContrato,
           cedula: match.cedula || client?.cedula || "",
@@ -134,56 +176,73 @@ export const PaymentReceiptDialog = ({
     return () => {
       cancelled = true;
     };
-  }, [message, client]);
+  }, [message, client, system]);
 
   useEffect(() => {
-    if (!message || selected) return;
-    const filters = saeSearchQuery(query);
-    if (!filters) {
-      setResults([]);
-      setSearchError(null);
-      return;
-    }
+    if (!message || !system) return;
+    const selected = system === "sae" ? saeSelected : wisproSelected;
+    if (selected) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const run = async () => {
         setIsSearching(true);
         setSearchError(null);
         try {
-          const response = await fetch("/api/crm/sae/search", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...filters, limit: 8 }),
-          });
-          const payload = (await response.json()) as {
-            data?: Array<{
-              abonadoId: string;
-              nroContrato: string;
-              cedula: string;
-              nombreAbonado: string;
-              estadoContrato: string;
-            }>;
-            error?: string;
-          };
-          if (cancelled) return;
-          if (!response.ok) {
-            setResults([]);
-            setSearchError(payload.error || "No se pudo consultar SAE");
+          if (system === "sae") {
+            const filters = saeSearchQuery(query);
+            if (!filters) {
+              setSaeResults([]);
+              return;
+            }
+            const response = await fetch("/api/crm/sae/search", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...filters, limit: 8 }),
+            });
+            const payload = (await response.json()) as {
+              data?: Array<{
+                abonadoId: string;
+                nroContrato: string;
+                cedula: string;
+                nombreAbonado: string;
+                estadoContrato: string;
+              }>;
+              error?: string;
+            };
+            if (cancelled) return;
+            if (!response.ok) {
+              setSaeResults([]);
+              setSearchError(payload.error || "No se pudo consultar SAE");
+              return;
+            }
+            setSaeResults(
+              (payload.data || []).map((item) => ({
+                abonadoId: item.abonadoId,
+                nroContrato: item.nroContrato,
+                cedula: item.cedula,
+                nombre: item.nombreAbonado,
+                estadoContrato: item.estadoContrato,
+              })),
+            );
             return;
           }
-          setResults(
-            (payload.data || []).map((item) => ({
-              abonadoId: item.abonadoId,
-              nroContrato: item.nroContrato,
-              cedula: item.cedula,
-              nombre: item.nombreAbonado,
-              estadoContrato: item.estadoContrato,
-            })),
-          );
-        } catch {
+
+          const digits = query.replace(/\D/g, "");
+          const compact = query.replace(/\s/g, "");
+          const isDocument = digits.length >= 5 && digits.length >= compact.length - 2;
+          if (!isDocument && query.trim().length < 3) {
+            setWisproResults([]);
+            return;
+          }
+          const results = isDocument
+            ? await wisproService.search({ cedula: digits })
+            : await wisproService.search({ name: query.trim() });
+          if (!cancelled) setWisproResults(results);
+        } catch (error) {
           if (!cancelled) {
-            setResults([]);
-            setSearchError("No se pudo consultar SAE");
+            setSaeResults([]);
+            setWisproResults([]);
+            setSearchError(error instanceof Error ? error.message : "No se pudo consultar la ficha");
           }
         } finally {
           if (!cancelled) setIsSearching(false);
@@ -195,32 +254,54 @@ export const PaymentReceiptDialog = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, message, selected]);
+  }, [query, message, system, saeSelected, wisproSelected]);
 
   const receptorBank = otherBank.trim() || bank;
+  const hasAmount =
+    Number(amountBs.replace(",", ".")) > 0 || Number(amountUsd.replace(",", ".")) > 0;
+  const activeCedula = system === "wispro" ? wisproSelected?.cedula : saeSelected?.cedula;
   const canSubmit = Boolean(
-    selected &&
-      (Number(amountBs.replace(",", ".")) > 0 ||
-        Number(amountUsd.replace(",", ".")) > 0) &&
+    system &&
+      activeCedula &&
+      (system === "wispro" ? wisproSelected : saeSelected) &&
+      hasAmount &&
       receptorBank &&
       reference.trim() &&
-      paymentDate,
+      paymentDate &&
+      connections.ready,
   );
 
+  const handleSelectSystem = (next: BillingSystem) => {
+    setPreference(next);
+    setQuery("");
+    setSaeResults([]);
+    setWisproResults([]);
+    setSearchError(null);
+  };
+
   const handleSubmit = async () => {
-    if (!message || !selected || !canSubmit) return;
+    if (!message || !system || !canSubmit) return;
     setIsSubmitting(true);
     try {
+      if (
+        system === "wispro" &&
+        wisproSelected?.result &&
+        client?.wispro_id !== wisproSelected.wisproId
+      ) {
+        await onAssociateWispro(wisproSelected.result);
+      }
       const response = await fetch("/api/crm/payments/manual-receipt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messageId: message.id,
           conversationId: message.conversation_id,
-          saeAbonadoId: selected.abonadoId,
-          nroContrato: selected.nroContrato,
-          cedula: selected.cedula,
-          clientName: selected.nombre,
+          system,
+          saeAbonadoId: saeSelected?.abonadoId || "",
+          nroContrato: saeSelected?.nroContrato || "",
+          wisproClientId: wisproSelected?.wisproId || "",
+          cedula: activeCedula,
+          clientName: system === "wispro" ? wisproSelected?.nombre : saeSelected?.nombre,
           amountBs,
           amountUsd,
           bank: receptorBank,
@@ -240,11 +321,8 @@ export const PaymentReceiptDialog = ({
         throw new Error(payload.error || "No se pudo registrar el pago");
       }
       onRegistered(message.id);
-      if (payload.saeWarning) {
-        toast.warning(payload.saeWarning);
-      } else {
-        toast.success("Pago registrado en SAE");
-      }
+      if (payload.saeWarning) toast.warning(payload.saeWarning);
+      else toast.success(system === "wispro" ? "Pago registrado en Wispro" : "Pago registrado en SAE");
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo registrar el pago");
@@ -253,13 +331,17 @@ export const PaymentReceiptDialog = ({
     }
   };
 
+  const systemLabel = system === "wispro" ? "Wispro" : system === "sae" ? "SAE" : "facturación";
+
   return (
     <Dialog open={Boolean(message)} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(92vh,880px)] flex-col gap-4 overflow-hidden sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Registrar pago de comprobante</DialogTitle>
           <DialogDescription>
-            El pago se asocia al abonado de SAE y se guarda en el CRM.
+            {connections.ready
+              ? `El pago se registra en ${systemLabel} y se guarda en el CRM.`
+              : "Revisando qué sistema de facturación está conectado."}
           </DialogDescription>
         </DialogHeader>
 
@@ -278,22 +360,44 @@ export const PaymentReceiptDialog = ({
 
           <div className="grid gap-4">
             <div>
-              <p className="text-sm font-medium">{client?.name || selected?.nombre || "Sin cliente en el chat"}</p>
+              <p className="text-sm font-medium">{client?.name || "Sin cliente en el chat"}</p>
               <p className="text-xs text-muted-foreground">{client?.phone || "Sin teléfono"}</p>
             </div>
 
-            {selected ? (
+            {connections.ready && !connections.wispro && !connections.sae ? (
+              <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Conecta Wispro o SAE antes de registrar el pago.
+              </p>
+            ) : null}
+
+            {showSelector ? (
+              <div className="flex gap-2" role="group" aria-label="Sistema de facturación">
+                {(["wispro", "sae"] as const).map((item) => (
+                  <CrmButton
+                    key={item}
+                    type="button"
+                    variant={system === item ? "primary" : "secondary"}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => handleSelectSystem(item)}
+                  >
+                    {item === "wispro" ? "Wispro" : "SAE"}
+                  </CrmButton>
+                ))}
+              </div>
+            ) : null}
+
+            {system === "sae" && saeSelected ? (
               <div className="flex items-start justify-between gap-3 rounded-xl border border-border/70 p-3">
                 <div>
                   <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-300">
                     <Link2 className="size-3.5" aria-hidden="true" />
                     Vinculado a SAE
                   </p>
-                  <p className="mt-1 text-sm font-medium">{selected.nombre}</p>
+                  <p className="mt-1 text-sm font-medium">{saeSelected.nombre}</p>
                   <p className="text-xs text-muted-foreground">
-                    {selected.cedula || "Sin cédula"}
-                    {selected.nroContrato ? ` · Contrato ${selected.nroContrato}` : ""}
-                    {selected.estadoContrato ? ` · ${selected.estadoContrato}` : ""}
+                    {saeSelected.cedula || "Sin cédula"}
+                    {saeSelected.nroContrato ? ` · Contrato ${saeSelected.nroContrato}` : ""}
+                    {saeSelected.estadoContrato ? ` · ${saeSelected.estadoContrato}` : ""}
                   </p>
                 </div>
                 <CrmButton
@@ -301,21 +405,50 @@ export const PaymentReceiptDialog = ({
                   variant="ghost"
                   className="h-8 px-2 text-xs"
                   onClick={() => {
-                    setSelected(null);
+                    setSaeSelected(null);
                     setQuery("");
-                    setResults([]);
+                    setSaeResults([]);
                   }}
                 >
                   Cambiar
                 </CrmButton>
               </div>
-            ) : (
+            ) : null}
+
+            {system === "wispro" && wisproSelected ? (
+              <div className="flex items-start justify-between gap-3 rounded-xl border border-border/70 p-3">
+                <div>
+                  <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-300">
+                    <Link2 className="size-3.5" aria-hidden="true" />
+                    Vinculado a Wispro
+                  </p>
+                  <p className="mt-1 text-sm font-medium">{wisproSelected.nombre}</p>
+                  <p className="text-xs text-muted-foreground">{wisproSelected.cedula || "Sin cédula"}</p>
+                </div>
+                <CrmButton
+                  type="button"
+                  variant="ghost"
+                  className="h-8 px-2 text-xs"
+                  onClick={() => {
+                    setWisproSelected(null);
+                    setQuery("");
+                    setWisproResults([]);
+                  }}
+                >
+                  Cambiar
+                </CrmButton>
+              </div>
+            ) : null}
+
+            {system && ((system === "sae" && !saeSelected) || (system === "wispro" && !wisproSelected)) ? (
               <div className="grid gap-2">
-                <Label htmlFor="sae-abonado-search">Buscar abonado en SAE</Label>
+                <Label htmlFor="billing-client-search">
+                  {system === "sae" ? "Buscar abonado en SAE" : "Buscar cliente en Wispro"}
+                </Label>
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden="true" />
                   <Input
-                    id="sae-abonado-search"
+                    id="billing-client-search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Nombre o cédula"
@@ -324,17 +457,17 @@ export const PaymentReceiptDialog = ({
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {isSearching ? "Consultando SAE…" : "Escribe al menos 3 letras o 4 dígitos."}
+                  {isSearching ? "Consultando…" : "Escribe el nombre o la cédula."}
                 </p>
                 {searchError ? <p className="text-xs text-rose-600">{searchError}</p> : null}
-                {results.length ? (
+                {system === "sae" && saeResults.length ? (
                   <ul className="grid max-h-40 gap-1 overflow-y-auto">
-                    {results.map((item) => (
+                    {saeResults.map((item) => (
                       <li key={item.abonadoId}>
                         <button
                           type="button"
                           className="w-full rounded-lg border border-border/70 px-3 py-2 text-left text-sm hover:bg-muted/50"
-                          onClick={() => setSelected(item)}
+                          onClick={() => setSaeSelected(item)}
                         >
                           <span className="block font-medium">{item.nombre}</span>
                           <span className="text-xs text-muted-foreground">
@@ -345,29 +478,42 @@ export const PaymentReceiptDialog = ({
                     ))}
                   </ul>
                 ) : null}
+                {system === "wispro" && wisproResults.length ? (
+                  <ul className="grid max-h-40 gap-1 overflow-y-auto">
+                    {wisproResults.map((item) => (
+                      <li key={item.customer.id}>
+                        <button
+                          type="button"
+                          className="w-full rounded-lg border border-border/70 px-3 py-2 text-left text-sm hover:bg-muted/50"
+                          onClick={() =>
+                            setWisproSelected({
+                              wisproId: item.customer.id,
+                              cedula: item.customer.national_identification_number,
+                              nombre: item.customer.name,
+                              result: item,
+                            })
+                          }
+                        >
+                          <span className="block font-medium">{item.customer.name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {item.customer.national_identification_number || "Sin cédula"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
-            )}
+            ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="payment-amount-bs">Monto en bolívares</Label>
-                <Input
-                  id="payment-amount-bs"
-                  inputMode="decimal"
-                  value={amountBs}
-                  onChange={(event) => setAmountBs(event.target.value)}
-                  placeholder="26796.30"
-                />
+                <Input id="payment-amount-bs" inputMode="decimal" value={amountBs} onChange={(event) => setAmountBs(event.target.value)} placeholder="26796.30" />
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="payment-amount-usd">Monto en dólares</Label>
-                <Input
-                  id="payment-amount-usd"
-                  inputMode="decimal"
-                  value={amountUsd}
-                  onChange={(event) => setAmountUsd(event.target.value)}
-                  placeholder="25.10"
-                />
+                <Input id="payment-amount-usd" inputMode="decimal" value={amountUsd} onChange={(event) => setAmountUsd(event.target.value)} placeholder="25.10" />
               </div>
             </div>
 
@@ -389,43 +535,23 @@ export const PaymentReceiptDialog = ({
                   </CrmButton>
                 ))}
               </div>
-              <Input
-                value={otherBank}
-                onChange={(event) => setOtherBank(event.target.value)}
-                placeholder="O escribe otro método o banco"
-                aria-label="Otro banco receptor"
-              />
+              <Input value={otherBank} onChange={(event) => setOtherBank(event.target.value)} placeholder="O escribe otro método o banco" aria-label="Otro banco receptor" />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="payment-reference">Referencia</Label>
-                <Input
-                  id="payment-reference"
-                  value={reference}
-                  onChange={(event) => setReference(event.target.value)}
-                />
+                <Input id="payment-reference" value={reference} onChange={(event) => setReference(event.target.value)} />
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="payment-date">Fecha del pago</Label>
-                <Input
-                  id="payment-date"
-                  type="date"
-                  value={paymentDate}
-                  onChange={(event) => setPaymentDate(event.target.value)}
-                />
+                <Input id="payment-date" type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} />
               </div>
             </div>
 
             <div className="grid gap-1.5">
               <Label htmlFor="payment-note">Nota</Label>
-              <Textarea
-                id="payment-note"
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                placeholder="Pago mensualidad contrato"
-                rows={2}
-              />
+              <Textarea id="payment-note" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Pago mensualidad contrato" rows={2} />
             </div>
 
             <div className="grid gap-3">
@@ -433,28 +559,17 @@ export const PaymentReceiptDialog = ({
                 <span>
                   <span className="block font-medium">Aprobar en el CRM</span>
                   <span className="text-xs text-muted-foreground">
-                    Guarda el pago como aprobado. El reporte en SAE se envía igual.
+                    Guarda el pago como aprobado. El registro en {systemLabel} se envía igual.
                   </span>
                 </span>
-                <Switch
-                  checked={approveInCrm}
-                  onCheckedChange={setApproveInCrm}
-                  aria-label="Aprobar en el CRM"
-                />
+                <Switch checked={approveInCrm} onCheckedChange={setApproveInCrm} aria-label="Aprobar en el CRM" />
               </label>
               <label className="flex items-center justify-between gap-3 text-sm">
                 <span>
                   <span className="block font-medium">Notificar al cliente por WhatsApp</span>
-                  <span className="text-xs text-muted-foreground">
-                    Envía la confirmación cuando el pago queda aprobado.
-                  </span>
+                  <span className="text-xs text-muted-foreground">Envía la confirmación cuando el pago queda aprobado.</span>
                 </span>
-                <Switch
-                  checked={notifyClient}
-                  onCheckedChange={setNotifyClient}
-                  disabled={!approveInCrm}
-                  aria-label="Notificar al cliente por WhatsApp"
-                />
+                <Switch checked={notifyClient} onCheckedChange={setNotifyClient} disabled={!approveInCrm} aria-label="Notificar al cliente por WhatsApp" />
               </label>
             </div>
           </div>
@@ -465,11 +580,7 @@ export const PaymentReceiptDialog = ({
             Cancelar
           </CrmButton>
           <CrmButton type="button" onClick={() => void handleSubmit()} disabled={!canSubmit || isSubmitting}>
-            {isSubmitting
-              ? "Guardando…"
-              : approveInCrm
-                ? "Confirmar y aprobar"
-                : "Registrar en SAE"}
+            {isSubmitting ? "Guardando…" : approveInCrm ? "Confirmar y aprobar" : "Registrar pago"}
           </CrmButton>
         </DialogFooter>
       </DialogContent>

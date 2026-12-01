@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CrmButton } from "../shared/crm-button";
 import {
@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { CRM_DIALOG, CRM_SURFACES } from "../../_lib/crm-theme";
-import { getManualPaymentBlockReason } from "../../_lib/client-profile-utils";
+import type { BillingConnections } from "../../_lib/billing-system";
 import type { Agent, Client, Conversation, Label, Message, QuickReply, Ticket, WisproCustomer, WisproSearchResult } from "../../_lib/types";
 import type { FieldTicket, Technician } from "@/lib/field-tickets";
 import { FieldTicketFormDialog } from "../tickets/field-ticket-form-dialog";
@@ -135,11 +135,47 @@ export const ConversationPanel = ({
   const [note, setNote] = useState("");
   const [receiptMessage, setReceiptMessage] = useState<Message | null>(null);
   const [registeredReceiptIds, setRegisteredReceiptIds] = useState<number[]>([]);
+  const [billingConnections, setBillingConnections] = useState<
+    BillingConnections & { ready: boolean }
+  >({ wispro: false, sae: false, ready: false });
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadConnections = async () => {
+      try {
+        const [wisproResponse, saeResponse] = await Promise.all([
+          fetch("/api/crm/integrations/wispro", { cache: "no-store" }),
+          fetch("/api/crm/integrations/sae", { cache: "no-store" }),
+        ]);
+        const wisproPayload = wisproResponse.ok
+          ? ((await wisproResponse.json()) as { integration?: { status?: string } })
+          : null;
+        const saePayload = saeResponse.ok
+          ? ((await saeResponse.json()) as { integration?: { status?: string } })
+          : null;
+        if (cancelled) return;
+        setBillingConnections({
+          wispro: wisproPayload?.integration?.status === "connected",
+          sae: saePayload?.integration?.status === "connected",
+          ready: true,
+        });
+      } catch {
+        if (!cancelled) setBillingConnections({ wispro: false, sae: false, ready: true });
+      }
+    };
+    void loadConnections();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id]);
 
   const clientDisplayName = client?.name || "Número desconocido";
   const isWisproLinked = Boolean(client?.wispro_id);
   const wisproDialogMode = isWisproLinked ? "relink" : "link";
-  const manualPaymentBlockReason = getManualPaymentBlockReason(client);
+  const manualPaymentBlockReason =
+    billingConnections.ready && !billingConnections.wispro && !billingConnections.sae
+      ? "Conecta Wispro o SAE antes de registrar el pago"
+      : null;
 
   if (!conversation) {
     return (
@@ -476,6 +512,8 @@ export const ConversationPanel = ({
       <PaymentReceiptDialog
         message={receiptMessage}
         client={client}
+        connections={billingConnections}
+        onAssociateWispro={handleAssociateWispro}
         onOpenChange={(open) => {
           if (!open) setReceiptMessage(null);
         }}

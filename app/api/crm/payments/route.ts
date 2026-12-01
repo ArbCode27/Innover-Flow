@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import {
   CRM_PAYMENT_STATUSES,
+  approveCrmPayment,
   approveCrmPaymentManual,
   getCrmPaymentById,
   isCrmPaymentReadyForApproval,
@@ -30,7 +31,10 @@ import {
 } from "@/app/api/crm/_lib/payment-review-ownership";
 import { persistOutboundMessage } from "@/app/api/crm/_lib/channel-messages";
 import { buildPaymentSuccessMessage } from "@/app/crm/_lib/payment-success-message";
+import { readBillingConnections } from "@/app/api/crm/_lib/billing-connections";
+import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-register";
 import { isIntegrationConnected } from "@/app/api/crm/_lib/organization-integrations";
+import { resolvePaymentBillingSystem } from "@/app/crm/_lib/billing-system";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
 type PaymentWithLatestInvoice = Awaited<
@@ -524,17 +528,47 @@ export async function PATCH(req: NextRequest) {
     }
 
     try {
-      const registered = await registerSaePayment(supabase, currentPayment, {
-        force: true,
+      const { data: organization } = await supabase
+        .from("organizations")
+        .select("parent_organization_id")
+        .eq("id", currentPayment.organization_id)
+        .maybeSingle<{ parent_organization_id: string | null }>();
+      const connections = await readBillingConnections(supabase, [
+        context.organizationId,
+        currentPayment.organization_id,
+        organization?.parent_organization_id,
+      ]);
+      const system = resolvePaymentBillingSystem({
+        wisproClientId: currentPayment.wispro_client_id,
+        connections,
       });
-      const snapshot = readSaePaymentSnapshot(registered.receipt_metadata);
-      if (!snapshot.registroAt) {
-        throw new SaePaymentSyncError(
-          snapshot.error || "SAE no registró el pago",
-        );
+      if (!system) {
+        throw new Error("El sistema de facturación de este pago no está conectado");
       }
 
-      const payment = await approveCrmPaymentManual(supabase, registered);
+      let payment = currentPayment;
+      if (system === "wispro") {
+        const registered = await registerWisproPayment(
+          supabase,
+          currentPayment,
+          connections.wisproOrganizationId || context.organizationId,
+        );
+        if (!registered) throw new Error("No se pudo aprobar el pago en Wispro");
+        payment = registered;
+      } else {
+        const registered = await registerSaePayment(supabase, currentPayment, {
+          force: true,
+        });
+        const snapshot = readSaePaymentSnapshot(registered.receipt_metadata);
+        if (!snapshot.registroAt) {
+          throw new SaePaymentSyncError(
+            snapshot.error || "SAE no registró el pago",
+          );
+        }
+        const approved = await approveCrmPaymentManual(supabase, registered);
+        if (!approved) throw new Error("No se pudo aprobar el pago");
+        payment = approved;
+      }
 
       const ownership = await applyPaymentReviewOwnership(supabase, {
         paymentId: currentPayment.id,

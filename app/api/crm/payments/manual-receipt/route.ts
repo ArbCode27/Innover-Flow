@@ -11,32 +11,46 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "@/app/api/crm/_lib/crm-auth-context";
+import { readBillingConnections } from "@/app/api/crm/_lib/billing-connections";
 import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import { resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import {
   registerSaePayment,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
+import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-register";
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
+import { resolveBillingSystem } from "@/app/crm/_lib/billing-system";
 import { buildPaymentSuccessMessage } from "@/app/crm/_lib/payment-success-message";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
-const bodySchema = z.object({
-  messageId: z.number().int().positive(),
-  conversationId: z.number().int().positive(),
-  saeAbonadoId: z.string().trim().min(1).max(80),
-  nroContrato: z.string().trim().max(80).optional().default(""),
-  cedula: z.string().trim().max(40),
-  clientName: z.string().trim().max(160),
-  amountBs: z.string().trim().max(20).optional().default(""),
-  amountUsd: z.string().trim().max(20).optional().default(""),
-  bank: z.string().trim().min(1).max(80),
-  transactionCode: z.string().trim().min(1).max(80),
-  paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  comment: z.string().trim().max(500).optional().default(""),
-  approveInCrm: z.boolean().optional().default(true),
-  notifyClient: z.boolean().optional().default(false),
-});
+const bodySchema = z
+  .object({
+    messageId: z.number().int().positive(),
+    conversationId: z.number().int().positive(),
+    system: z.enum(["wispro", "sae"]),
+    saeAbonadoId: z.string().trim().max(80).optional().default(""),
+    nroContrato: z.string().trim().max(80).optional().default(""),
+    wisproClientId: z.string().trim().max(80).optional().default(""),
+    cedula: z.string().trim().max(40),
+    clientName: z.string().trim().max(160),
+    amountBs: z.string().trim().max(20).optional().default(""),
+    amountUsd: z.string().trim().max(20).optional().default(""),
+    bank: z.string().trim().min(1).max(80),
+    transactionCode: z.string().trim().min(1).max(80),
+    paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    comment: z.string().trim().max(500).optional().default(""),
+    approveInCrm: z.boolean().optional().default(true),
+    notifyClient: z.boolean().optional().default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (value.system === "sae" && !value.saeAbonadoId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Elige el abonado de SAE" });
+    }
+    if (value.system === "wispro" && !value.wisproClientId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Elige el cliente de Wispro" });
+    }
+  });
 
 const parseMoney = (value: string) => {
   const parsed = Number(value.trim().replace(",", "."));
@@ -102,20 +116,69 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    if (conversation.client_id) {
-      const { data: currentClient } = await supabase
-        .from("clients")
-        .select("id, cedula")
-        .eq("id", conversation.client_id)
-        .eq("organization_id", conversation.organization_id)
-        .maybeSingle<{ id: number; cedula: string | null }>();
+    const { data: organization } = await supabase
+      .from("organizations")
+      .select("parent_organization_id")
+      .eq("id", conversation.organization_id)
+      .maybeSingle<{ parent_organization_id: string | null }>();
+    const connections = await readBillingConnections(supabase, [
+      context.organizationId,
+      conversation.organization_id,
+      organization?.parent_organization_id,
+    ]);
+    const linkedClient = conversation.client_id
+      ? (
+          await supabase
+            .from("clients")
+            .select("id, cedula, wispro_id, sae_abonado_id")
+            .eq("id", conversation.client_id)
+            .eq("organization_id", conversation.organization_id)
+            .maybeSingle<{
+              id: number;
+              cedula: string | null;
+              wispro_id: string | null;
+              sae_abonado_id: string | null;
+            }>()
+        ).data
+      : null;
+    const expectedSystem = resolveBillingSystem({
+      wisproId: linkedClient?.wispro_id,
+      saeAbonadoId: linkedClient?.sae_abonado_id,
+      connections,
+      preference: input.system,
+    });
+    if (expectedSystem !== input.system) {
+      return NextResponse.json(
+        { ok: false, error: "El sistema de facturación no coincide con el vínculo del cliente" },
+        { status: 409 },
+      );
+    }
+
+    if (linkedClient) {
+      const patch =
+        input.system === "sae"
+          ? {
+              sae_abonado_id: input.saeAbonadoId,
+              ...(linkedClient.cedula?.trim() ? {} : { cedula }),
+            }
+          : {
+              wispro_id: input.wisproClientId,
+              ...(linkedClient.cedula?.trim() ? {} : { cedula }),
+            };
+      if (
+        input.system === "wispro" &&
+        linkedClient.wispro_id &&
+        linkedClient.wispro_id !== input.wisproClientId
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "El cliente ya está vinculado a otro registro de Wispro" },
+          { status: 409 },
+        );
+      }
       const { error: clientError } = await supabase
         .from("clients")
-        .update({
-          sae_abonado_id: input.saeAbonadoId,
-          ...(currentClient?.cedula?.trim() ? {} : { cedula }),
-        })
-        .eq("id", conversation.client_id)
+        .update(patch)
+        .eq("id", linkedClient.id)
         .eq("organization_id", conversation.organization_id);
       if (clientError) throw clientError;
     }
@@ -128,13 +191,15 @@ export const POST = async (request: NextRequest) => {
       submittedByAgentId: context.agentId,
       clientName: input.clientName,
       cedula,
+      wisproClientId: input.system === "wispro" ? input.wisproClientId : null,
       phoneId: null,
       receiptMediaUrl: message.media_url,
       source: "advisor",
       receiptMetadata: {
         requested_manually: true,
-        sae_abonado_id: input.saeAbonadoId,
-        sae_id_contrato: input.nroContrato || null,
+        billing_system: input.system,
+        sae_abonado_id: input.system === "sae" ? input.saeAbonadoId : null,
+        sae_id_contrato: input.system === "sae" ? input.nroContrato || null : null,
         amount_bs: amountBs,
         amount_usd: amountUsd,
       },
@@ -173,8 +238,9 @@ export const POST = async (request: NextRequest) => {
     const current = withFields;
     const metadata = {
       ...(current.receipt_metadata || {}),
-      sae_abonado_id: input.saeAbonadoId,
-      sae_id_contrato: input.nroContrato || null,
+      billing_system: input.system,
+      sae_abonado_id: input.system === "sae" ? input.saeAbonadoId : null,
+      sae_id_contrato: input.system === "sae" ? input.nroContrato || null : null,
       amount_bs: amountBs,
       amount_usd: amountUsd,
     };
@@ -187,23 +253,39 @@ export const POST = async (request: NextRequest) => {
     if (stampError) throw stampError;
 
     let payment = (stamped || current) as typeof current;
-    let saeWarning: string | null = null;
-    try {
-      payment = await registerSaePayment(supabase, payment, { force: true });
-      const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
-      if (!snapshot.registroAt) {
-        saeWarning = snapshot.error || "El pago quedó en el CRM, pero SAE no lo registró.";
-      }
-    } catch (error) {
-      saeWarning =
-        error instanceof SaePaymentSyncError
-          ? error.message
-          : "El pago quedó en el CRM, pero SAE no lo registró.";
+    if (input.system === "wispro" && input.wisproClientId) {
+      payment = { ...payment, wispro_client_id: input.wisproClientId };
     }
+    let saeWarning: string | null = null;
+    if (input.system === "wispro") {
+      const credentialOrg = connections.wisproOrganizationId;
+      if (!credentialOrg) {
+        return NextResponse.json(
+          { ok: false, error: "Wispro no está conectado" },
+          { status: 409 },
+        );
+      }
+      payment = await registerWisproPayment(supabase, payment, credentialOrg, {
+        approve: input.approveInCrm,
+      });
+    } else {
+      try {
+        payment = await registerSaePayment(supabase, payment, { force: true });
+        const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
+        if (!snapshot.registroAt) {
+          saeWarning = snapshot.error || "El pago quedó en el CRM, pero SAE no lo registró.";
+        }
+      } catch (error) {
+        saeWarning =
+          error instanceof SaePaymentSyncError
+            ? error.message
+            : "El pago quedó en el CRM, pero SAE no lo registró.";
+      }
 
-    if (input.approveInCrm) {
-      const approved = await approveCrmPaymentManual(supabase, payment);
-      if (approved) payment = approved;
+      if (input.approveInCrm) {
+        const approved = await approveCrmPaymentManual(supabase, payment);
+        if (approved) payment = approved;
+      }
     }
 
     if (input.notifyClient && input.approveInCrm) {
