@@ -11,7 +11,7 @@ import {
   resolveOnuImportClient,
   type OnuImportRow,
 } from "@/app/crm/_lib/onu-import";
-import { getOnuBySN, getSmartOltConfig, parseSignalValue } from "@/lib/smartolt";
+import { getSmartOltConfig, lookupOnuBySN, parseSignalValue } from "@/lib/smartolt";
 import {
   OrganizationScopeError,
   resolveOrganizationScope,
@@ -52,20 +52,15 @@ type SmartOltCredentials = {
   apiKey: string;
 };
 
-const runPool = async <T>(
-  items: T[],
-  size: number,
-  worker: (item: T) => Promise<void>,
-) => {
-  let index = 0;
-  const runners = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (index < items.length) {
-      const current = items[index];
-      index += 1;
-      if (current) await worker(current);
-    }
-  });
-  await Promise.all(runners);
+const LOOKUP_PAUSE_MS = 250;
+const BATCH_DEADLINE_MS = 25_000;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const lookupFailure = (reason: "unavailable" | "timeout" | "rate_limit" | "http") => {
+  if (reason === "timeout") return "SmartOLT no respondió a tiempo.";
+  if (reason === "rate_limit") return "SmartOLT limitó las consultas.";
+  return "SmartOLT no respondió.";
 };
 
 const prepareFile = async (request: NextRequest) => {
@@ -166,19 +161,23 @@ const importBatch = async (
 
   let linked = 0;
   let updated = 0;
-  const errors: Array<{ row: number; name: string; message: string }> = [];
+  const errors: Array<{ row: number; name: string; message: string; retryable?: boolean }> = [];
+  const pending: OnuImportRow[] = [];
   const reservedSerials = new Set<string>();
   const reservedClients = new Set<number>();
   const reservedExternalIds = new Set<string>();
+  const startedAt = Date.now();
 
-  await runPool(rows, 5, async (row) => {
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (!row) continue;
     if (reservedSerials.has(row.serial)) {
       errors.push({
         row: row.row,
         name: row.name,
         message: "Ese serial está repetido en la plantilla.",
       });
-      return;
+      continue;
     }
     reservedSerials.add(row.serial);
 
@@ -189,7 +188,7 @@ const importBatch = async (
         name: row.name,
         message: target.error || "No se encontró el cliente",
       });
-      return;
+      continue;
     }
 
     const owned = onus.find((item) => Number(item.client_id) === target.client!.id);
@@ -202,29 +201,40 @@ const importBatch = async (
         name: target.client.name,
         message: "Este cliente ya tiene un equipo vinculado.",
       });
-      return;
+      continue;
     }
     reservedClients.add(target.client.id);
 
-    const onu = await getOnuBySN(row.serial, {
+    if (Date.now() - startedAt > BATCH_DEADLINE_MS) {
+      pending.push(row, ...rows.slice(index + 1));
+      break;
+    }
+
+    const lookup = await lookupOnuBySN(row.serial, {
       baseUrl: smartOlt.baseUrl,
       apiKey: smartOlt.apiKey,
     });
-    if (!onu?.unique_external_id) {
+    if (!lookup.ok) {
       errors.push({
         row: row.row,
         name: target.client.name,
-        message: "SmartOLT no encontró ese serial.",
+        message:
+          lookup.reason === "not_found"
+            ? "SmartOLT no encontró ese serial."
+            : lookupFailure(lookup.reason),
+        retryable: lookup.reason !== "not_found",
       });
-      return;
+      await wait(LOOKUP_PAUSE_MS);
+      continue;
     }
+    const onu = lookup.onu;
     if (reservedExternalIds.has(onu.unique_external_id)) {
       errors.push({
         row: row.row,
         name: target.client.name,
         message: "Ese serial ya está vinculado a otro cliente.",
       });
-      return;
+      continue;
     }
     reservedExternalIds.add(onu.unique_external_id);
 
@@ -239,8 +249,9 @@ const importBatch = async (
         row: row.row,
         name: target.client.name,
         message: readQueryError(matchError, "No se pudo revisar el equipo."),
+        retryable: true,
       });
-      return;
+      continue;
     }
     const taken = (matches || []).find((item) => {
       const sameOrganization =
@@ -257,7 +268,7 @@ const importBatch = async (
         name: target.client.name,
         message: "Ese serial ya está vinculado a otro cliente.",
       });
-      return;
+      continue;
     }
 
     const payload = {
@@ -281,8 +292,9 @@ const importBatch = async (
         row: row.row,
         name: target.client.name,
         message: readQueryError(error, "No se pudo guardar el equipo."),
+        retryable: true,
       });
-      return;
+      continue;
     }
 
     const previous = onus.findIndex(
@@ -295,10 +307,11 @@ const importBatch = async (
       onus.push(data);
       linked += 1;
     }
-  });
+    await wait(LOOKUP_PAUSE_MS);
+  }
 
   errors.sort((left, right) => left.row - right.row);
-  const skipped = rows.length - linked - updated - errors.length;
+  const skipped = rows.length - linked - updated - errors.length - pending.length;
 
   return NextResponse.json({
     ok: true,
@@ -306,6 +319,7 @@ const importBatch = async (
     updated,
     skipped: Math.max(skipped, 0),
     errors,
+    pending,
   });
 };
 

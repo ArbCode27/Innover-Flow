@@ -1,19 +1,20 @@
 import type { SmartOltFullStatusInfo } from "@/types/smartolt";
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import { decryptIntegrationSecret } from "@/app/api/crm/_lib/integration-secrets";
+import {
+  isRetryableSmartOltStatus,
+  readOnuFromPayload,
+  type SmartOltOnuRecord,
+} from "@/lib/smartolt-onu";
 
-export interface SmartOltOnuDetail {
-  unique_external_id: string;
-  sn: string;
-  olt_id: string;
-  board: number;
-  port: number;
-  onu_number: number;
-  status: string;
-  signal: string;
-  zone: string;
-  name: string;
-}
+export interface SmartOltOnuDetail extends SmartOltOnuRecord {}
+
+export type SmartOltLookup =
+  | { ok: true; onu: SmartOltOnuDetail }
+  | {
+      ok: false;
+      reason: "not_found" | "unavailable" | "timeout" | "rate_limit" | "http";
+    };
 
 export interface SmartOltRequestOptions {
   organizationId?: string | null;
@@ -133,6 +134,72 @@ export const getSmartOltConfig = async (
 };
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const ONU_LOOKUP_TIMEOUT_MS = 8_000;
+const ONU_LOOKUP_ATTEMPTS = 3;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const requestOnuOnce = async (
+  serial: string,
+  credentials: { baseUrl: string; apiKey: string },
+): Promise<SmartOltLookup> => {
+  try {
+    const url = `${credentials.baseUrl}/api/onu/get_onus_details_by_sn/${encodeURIComponent(serial)}`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        "X-Token": credentials.apiKey,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(ONU_LOOKUP_TIMEOUT_MS),
+      cache: "no-store",
+    });
+    if (response.status === 404) return { ok: false, reason: "not_found" };
+    if (response.status === 429) return { ok: false, reason: "rate_limit" };
+    if (!response.ok) {
+      return {
+        ok: false,
+        reason: isRetryableSmartOltStatus(response.status) ? "http" : "unavailable",
+      };
+    }
+    const onu = readOnuFromPayload(await response.json(), serial);
+    if (!onu) return { ok: false, reason: "not_found" };
+    return { ok: true, onu };
+  } catch (error) {
+    const timedOut =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    return { ok: false, reason: timedOut ? "timeout" : "unavailable" };
+  }
+};
+
+/**
+ * Consulta una ONU por serial. Repite la consulta cuando SmartOLT no responde
+ * o limita las peticiones. Una lista vacía no se vuelve a consultar.
+ */
+export const lookupOnuBySN = async (
+  sn: string,
+  options?: SmartOltRequestOptions,
+): Promise<SmartOltLookup> => {
+  const cleanSn = sn.trim().toUpperCase().replace(/\s+/g, "");
+  if (!cleanSn) return { ok: false, reason: "not_found" };
+
+  const credentials = await getSmartOltConfig(options);
+  if (!credentials) {
+    console.error(
+      "[SmartOLT] Faltan credenciales configuradas para SmartOLT en la organización o en variables de entorno",
+    );
+    return { ok: false, reason: "unavailable" };
+  }
+
+  let last: SmartOltLookup = { ok: false, reason: "unavailable" };
+  for (let attempt = 1; attempt <= ONU_LOOKUP_ATTEMPTS; attempt += 1) {
+    last = await requestOnuOnce(cleanSn, credentials);
+    if (last.ok || last.reason === "not_found") return last;
+    if (attempt < ONU_LOOKUP_ATTEMPTS) await wait(attempt === 1 ? 400 : 1200);
+  }
+  return last;
+};
 
 /**
  * Consulta la información de una ONU en SmartOLT utilizando el Número de Serie (SN).
@@ -142,50 +209,8 @@ export const getOnuBySN = async (
   sn: string,
   options?: SmartOltRequestOptions,
 ): Promise<SmartOltOnuDetail | null> => {
-  const cleanSn = sn.trim().toUpperCase();
-  if (!cleanSn) return null;
-
-  const credentials = await getSmartOltConfig(options);
-  if (!credentials) {
-    console.error(
-      "[SmartOLT] Faltan credenciales configuradas para SmartOLT en la organización o en variables de entorno",
-    );
-    return null;
-  }
-
-  const { baseUrl, apiKey } = credentials;
-
-  try {
-    const url = `${baseUrl}/api/onu/get_onus_details_by_sn/${encodeURIComponent(cleanSn)}`;
-
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        "X-Token": apiKey,
-        "Content-Type": "application/json",
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      console.error(`[SmartOLT] Error HTTP SmartOLT: ${response.status}`);
-      return null;
-    }
-
-    const data = await response.json();
-
-    // SmartOLT devuelve status: true si la consulta fue exitosa
-    if (!data.status || !Array.isArray(data.onus) || data.onus.length === 0) {
-      return null;
-    }
-
-    // Devuelve el primer coincidente
-    return data.onus[0] as SmartOltOnuDetail;
-  } catch (error) {
-    console.error("[SmartOLT] Error al consultar ONU por SN en SmartOLT:", error);
-    return null;
-  }
+  const result = await lookupOnuBySN(sn, options);
+  return result.ok ? result.onu : null;
 };
 
 /**

@@ -4,6 +4,7 @@ import {
   chunkOnuImportRows,
   formatOnuImportLog,
   ONU_IMPORT_BATCH_SIZE,
+  splitOnuImportBatch,
 } from "./run-onu-import.ts";
 
 describe("chunkOnuImportRows", () => {
@@ -15,6 +16,44 @@ describe("chunkOnuImportRows", () => {
     assert.ok(chunks.every((chunk) => chunk.length <= ONU_IMPORT_BATCH_SIZE));
     assert.equal(chunks[0]?.[0], 1);
     assert.equal(chunks.at(-1)?.at(-1), 3206);
+  });
+});
+
+describe("splitOnuImportBatch", () => {
+  const row = {
+    row: 17,
+    id: 41898,
+    name: "AIRAM CASTILLO",
+    cedula: "12300900",
+    serial: "TDTC356D6210",
+  };
+
+  it("vuelve a enviar el serial cuando SmartOLT no respondió", () => {
+    const split = splitOnuImportBatch(
+      [row],
+      [],
+      [{ row: 17, name: row.name, message: "SmartOLT no respondió a tiempo.", retryable: true }],
+      1,
+    );
+    assert.deepEqual(split.deferred, [row]);
+    assert.equal(split.finalErrors.length, 0);
+  });
+
+  it("deja el error cuando SmartOLT confirma que el serial no existe", () => {
+    const split = splitOnuImportBatch(
+      [row],
+      [],
+      [{ row: 17, name: row.name, message: "SmartOLT no encontró ese serial." }],
+      1,
+    );
+    assert.equal(split.deferred.length, 0);
+    assert.equal(split.finalErrors.length, 1);
+  });
+
+  it("cierra el serial pendiente en la última vuelta", () => {
+    const split = splitOnuImportBatch([row], [row], [], 3);
+    assert.equal(split.deferred.length, 0);
+    assert.equal(split.finalErrors[0]?.message, "SmartOLT no respondió a tiempo.");
   });
 });
 
