@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { ONU_TEMPLATE_HEADERS, readOnuImportRows } from "@/app/crm/_lib/onu-import";
+import { ONU_TEMPLATE_HEADERS, readOnuImportRows } from "../../../crm/_lib/onu-import.ts";
 
 export type OnuTemplateClient = {
   id: number;
@@ -18,16 +18,18 @@ export const buildOnuTemplateBuffer = async (clients: OnuTemplateClient[]) => {
     { header: ONU_TEMPLATE_HEADERS[3], key: "serial", width: 24 },
   ];
   sheet.getRow(1).font = { bold: true };
+  sheet.getColumn(3).numFmt = "@";
   const ordered = [...clients].sort((a, b) =>
     a.name.localeCompare(b.name, "es"),
   );
   for (const client of ordered) {
-    sheet.addRow({
-      id: client.id,
-      name: client.name,
-      cedula: client.cedula || "",
-      serial: "",
-    });
+    const row = sheet.addRow([
+      client.id,
+      client.name,
+      client.cedula || "",
+      "",
+    ]);
+    row.getCell(3).numFmt = "@";
   }
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   const buffer = await workbook.xlsx.writeBuffer();

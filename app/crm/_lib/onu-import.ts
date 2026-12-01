@@ -4,6 +4,7 @@ export type OnuImportClient = {
   id: number;
   name: string;
   cedula: string | null;
+  organizationId?: string;
 };
 
 export type OnuImportRow = {

@@ -6,6 +6,7 @@ const LOOKUP_CONCURRENCY = 5;
 
 export type DirectoryClient = {
   id: number;
+  organizationId: string;
   name: string;
   cedula: string | null;
 };
@@ -33,15 +34,22 @@ const throwQueryError = (error: unknown) => {
 
 export const listOrganizationClients = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationId: string | readonly string[],
 ) => {
+  const organizationIds = [...new Set(
+    (Array.isArray(organizationId) ? organizationId : [organizationId])
+      .map((id) => String(id || "").trim())
+      .filter(Boolean),
+  )];
+  if (!organizationIds.length) return [] as DirectoryClient[];
+
   const clients: DirectoryClient[] = [];
 
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("clients")
-      .select("id, name, cedula")
-      .eq("organization_id", organizationId)
+      .select("id, organization_id, name, cedula")
+      .in("organization_id", organizationIds)
       .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
     throwQueryError(error);
@@ -53,6 +61,7 @@ export const listOrganizationClients = async (
       if (!Number.isInteger(id) || id <= 0 || !name) continue;
       clients.push({
         id,
+        organizationId: row.organization_id ? String(row.organization_id) : "",
         name,
         cedula: row.cedula ? String(row.cedula) : null,
       });
@@ -63,7 +72,6 @@ export const listOrganizationClients = async (
   return clients;
 };
 
-// client_onus no tiene organization_id; el alcance sale de los clientes de la sucursal.
 export const listOnusForClients = async (
   supabase: SupabaseClient,
   clientIds: number[],

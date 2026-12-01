@@ -8,6 +8,10 @@ import { parseOnuWorkbook } from "@/app/api/crm/_lib/onu-workbook";
 import { resolveOnuImportClient } from "@/app/crm/_lib/onu-import";
 import { getOnuBySN, getSmartOltConfig, parseSignalValue } from "@/lib/smartolt";
 import {
+  OrganizationScopeError,
+  resolveOrganizationScope,
+} from "../../_lib/organization-scope";
+import {
   CrmAuthError,
   getCrmAuthContext,
 } from "../../_lib/crm-auth-context";
@@ -81,7 +85,8 @@ export const POST = async (request: NextRequest) => {
     }
 
     const supabase = getSupabaseAdmin();
-    const clients = await listOrganizationClients(supabase, context.organizationId);
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
+    const clients = await listOrganizationClients(supabase, scope.readOrganizationIds);
     const onus = (await listOnusForClients(
       supabase,
       clients.map((client) => client.id),
@@ -143,6 +148,7 @@ export const POST = async (request: NextRequest) => {
       }
 
       const payload = {
+        organization_id: target.client.organizationId || context.organizationId,
         client_id: target.client.id,
         onu_external_id: onu.unique_external_id,
         sn: (onu.sn || row.serial).trim().toUpperCase(),
@@ -154,7 +160,7 @@ export const POST = async (request: NextRequest) => {
       };
       const { data, error } = await supabase
         .from("client_onus")
-        .upsert(payload, { onConflict: "onu_external_id" })
+        .upsert(payload, { onConflict: "organization_id,onu_external_id" })
         .select("id, client_id, sn, onu_external_id")
         .single<OnuRow>();
       if (error || !data) {
@@ -189,7 +195,7 @@ export const POST = async (request: NextRequest) => {
       errors,
     });
   } catch (error) {
-    if (error instanceof CrmAuthError) {
+    if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
       return NextResponse.json(
         { ok: false, error: error.message },
         { status: error.status },
