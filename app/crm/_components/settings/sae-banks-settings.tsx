@@ -30,6 +30,7 @@ import {
 } from "../../_lib/sae-account-payments";
 import { CRM_DIALOG, CRM_SURFACES } from "../../_lib/crm-theme";
 import { CrmButton } from "../shared/crm-button";
+import { SaeBankImportDialog } from "./sae-bank-import-dialog";
 
 const pagoMovilSchema = z.object({
   phone: z
@@ -203,7 +204,7 @@ export const SaeBanksSettings = ({
   canEdit: boolean;
   onAccountsChange: Dispatch<SetStateAction<SaeBankAccount[]>>;
 }) => {
-  const [isImporting, setIsImporting] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<SaeBankAccount | null>(null);
 
@@ -215,40 +216,6 @@ export const SaeBanksSettings = ({
         item.id_cuba === account.id_cuba ? account : item,
       );
     });
-  };
-
-  const handleImport = async () => {
-    if (!canEdit || isImporting) return;
-    setIsImporting(true);
-    try {
-      const response = await fetch("/api/crm/payment-methods/sae", {
-        method: "POST",
-      });
-      const payload = (await response.json()) as {
-        accounts?: SaeBankAccount[];
-        error?: string | null;
-      };
-      if (!response.ok) {
-        throw new Error(payload.error || "No se pudieron importar los bancos");
-      }
-      onAccountsChange(payload.accounts || []);
-      if (payload.error) {
-        toast.error(payload.error);
-      } else {
-        const count = payload.accounts?.length || 0;
-        toast.success(
-          count === 1
-            ? "Se importó 1 banco de SAE"
-            : `Se importaron ${count} bancos de SAE`,
-        );
-      }
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "No se pudieron importar los bancos",
-      );
-    } finally {
-      setIsImporting(false);
-    }
   };
 
   const saveUse = async (body: {
@@ -324,20 +291,19 @@ export const SaeBanksSettings = ({
         <div>
           <p className="text-sm font-medium">Bancos de SAE</p>
           <p className={`mt-1 text-xs ${CRM_SURFACES.textMuted}`}>
-            Importa las cuentas registradas en SAE y elige si cada una se
-            ofrece como pago móvil o como transferencia. En pago móvil completa
-            teléfono, cédula y titular.
+            Importa las cuentas de SAE y asígnalas a su franquicia. Después elige
+            si cada una se ofrece como pago móvil o como transferencia.
           </p>
         </div>
         {canEdit ? (
           <CrmButton
             type="button"
             variant="secondary"
-            disabled={isImporting || Boolean(busyId)}
-            onClick={() => void handleImport()}
+            disabled={Boolean(busyId)}
+            onClick={() => setIsImportOpen(true)}
           >
             <Download className="size-3.5" aria-hidden="true" />
-            {isImporting ? "Importando…" : "Importar bancos"}
+            Importar bancos
           </CrmButton>
         ) : null}
       </div>
@@ -371,7 +337,7 @@ export const SaeBanksSettings = ({
                   </Label>
                   <Select
                     value={useValue(account)}
-                    disabled={!canEdit || isBusy || isImporting}
+                    disabled={!canEdit || isBusy}
                     onValueChange={(value) =>
                       void handleUseChange(account, value as SaeUseValue)
                     }
@@ -392,7 +358,7 @@ export const SaeBanksSettings = ({
                   <CrmButton
                     type="button"
                     variant="secondary"
-                    disabled={isBusy || isImporting}
+                    disabled={isBusy}
                     aria-label={`Editar datos de pago móvil de ${bank}`}
                     onClick={() => setEditing(account)}
                   >
@@ -411,6 +377,12 @@ export const SaeBanksSettings = ({
           cuentas registradas en SAE.
         </p>
       )}
+
+      <SaeBankImportDialog
+        open={isImportOpen}
+        onOpenChange={setIsImportOpen}
+        onImported={onAccountsChange}
+      />
 
       <SaePagoMovilDialog
         account={editing}

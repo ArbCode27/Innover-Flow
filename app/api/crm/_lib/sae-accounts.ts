@@ -246,6 +246,80 @@ const accountRows = (
   return rows;
 };
 
+export type SaeAccountImportSelection = {
+  idCuba: string;
+  organizationId: string;
+};
+
+export const saeAccountImportRows = (
+  catalog: SaeCuentaBancaria[],
+  selections: readonly SaeAccountImportSelection[],
+  allowedOrganizationIds: readonly string[],
+  syncedAt: string,
+) => {
+  const allowed = new Set(allowedOrganizationIds);
+  const byId = new Map(catalog.map((cuenta) => [cuenta.id_cuba, cuenta]));
+  const rows: Array<Record<string, unknown>> = [];
+  for (const selection of selections) {
+    if (!allowed.has(selection.organizationId)) continue;
+    const cuenta = byId.get(selection.idCuba);
+    if (!cuenta) continue;
+    rows.push(...accountRows(selection.organizationId, [cuenta], syncedAt));
+  }
+  return rows;
+};
+
+/**
+ * Guarda solo las cuentas elegidas, cada una en la franquicia indicada.
+ * La misma cuenta deja de estar activa en las otras organizaciones del grupo.
+ */
+export const importSelectedSaeAccounts = async (
+  supabase: SupabaseClient,
+  catalog: SaeCuentaBancaria[],
+  selections: readonly SaeAccountImportSelection[],
+  allowedOrganizationIds: readonly string[],
+) => {
+  const syncedAt = new Date().toISOString();
+  const rows = saeAccountImportRows(
+    catalog,
+    selections,
+    allowedOrganizationIds,
+    syncedAt,
+  );
+  if (!rows.length) {
+    throw Object.assign(
+      new Error("Ninguna de las cuentas elegidas está en SAE"),
+      { status: 400 },
+    );
+  }
+
+  for (const row of rows) {
+    const organizationId = String(row.organization_id);
+    const idCuba = String(row.id_cuba);
+    const others = allowedOrganizationIds.filter((id) => id !== organizationId);
+    if (!others.length) continue;
+    const { error } = await supabase
+      .from("organization_sae_accounts")
+      .update({ is_active: false, updated_at: syncedAt })
+      .eq("id_cuba", idCuba)
+      .in("organization_id", others);
+    if (error && !isMissingTable(error)) throw error;
+  }
+
+  const { error } = await supabase
+    .from("organization_sae_accounts")
+    .upsert(rows, { onConflict: "organization_id,id_cuba" });
+  if (error) {
+    if (isMissingTable(error)) {
+      throw Object.assign(
+        new Error("Falta aplicar la migración de cuentas SAE en Supabase."),
+        { status: 503 },
+      );
+    }
+    throw error;
+  }
+};
+
 /**
  * Reemplaza el catálogo local con las cuentas que SAE tiene registradas.
  * Si el catálogo falla, las credenciales ya guardadas se conservan.

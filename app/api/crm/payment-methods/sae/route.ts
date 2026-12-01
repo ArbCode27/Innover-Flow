@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getOrganizationSaeConfig } from "../../_lib/sae-api";
 import {
-  syncOrganizationSaeAccounts,
+  importSelectedSaeAccounts,
+  listOrganizationSaeAccounts,
   updateOrganizationSaeAccountUse,
 } from "../../_lib/sae-accounts";
 import {
@@ -10,7 +11,21 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "../../_lib/crm-auth-context";
+import { resolveOrganizationScope } from "../../_lib/organization-scope";
 import { getSupabaseAdmin } from "../../_lib/supabase-admin";
+import { getSaeCuentasBancarias } from "@/lib/sae";
+
+const importSchema = z.object({
+  selections: z
+    .array(
+      z.object({
+        id_cuba: z.string().trim().min(1),
+        organization_id: z.string().uuid(),
+      }),
+    )
+    .min(1, "Elige la franquicia de al menos un banco")
+    .max(200),
+});
 
 const patchSchema = z.object({
   id_cuba: z.string().trim().min(1, "Falta la cuenta de SAE"),
@@ -63,18 +78,67 @@ const requireAdmin = async (request: NextRequest) => {
   return context;
 };
 
+export const GET = async (request: NextRequest) => {
+  try {
+    const context = await requireAdmin(request);
+    const supabase = getSupabaseAdmin();
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
+    const config = await getOrganizationSaeConfig(context.organizationId);
+    const [catalog, organization, assigned] = await Promise.all([
+      getSaeCuentasBancarias(config),
+      supabase
+        .from("organizations")
+        .select("name")
+        .eq("id", context.organizationId)
+        .maybeSingle<{ name: string | null }>(),
+      supabase
+        .from("organization_sae_accounts")
+        .select("id_cuba, organization_id")
+        .in("organization_id", scope.readOrganizationIds)
+        .eq("is_active", true),
+    ]);
+    if (assigned.error) throw assigned.error;
+    return NextResponse.json({
+      catalog,
+      currentOrganization: {
+        id: context.organizationId,
+        name: organization.data?.name?.trim() || "Esta organización",
+      },
+      franchises: scope.franchises,
+      assignments: assigned.data || [],
+    });
+  } catch (error) {
+    return handleError(error);
+  }
+};
+
 export const POST = async (request: NextRequest) => {
   try {
     const context = await requireAdmin(request);
+    const parsed = importSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Elige la franquicia de al menos un banco" },
+        { status: 400 },
+      );
+    }
+    const supabase = getSupabaseAdmin();
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
     const config = await getOrganizationSaeConfig(context.organizationId);
-    const result = await syncOrganizationSaeAccounts(
-      getSupabaseAdmin(),
-      context.organizationId,
-      config,
+    const catalog = await getSaeCuentasBancarias(config);
+    await importSelectedSaeAccounts(
+      supabase,
+      catalog,
+      parsed.data.selections.map((item) => ({
+        idCuba: item.id_cuba,
+        organizationId: item.organization_id,
+      })),
+      scope.readOrganizationIds,
     );
     return NextResponse.json({
-      accounts: result.accounts,
-      error: result.error,
+      accounts: await listOrganizationSaeAccounts(supabase, context.organizationId, {
+        activeOnly: true,
+      }),
     });
   } catch (error) {
     return handleError(error);
