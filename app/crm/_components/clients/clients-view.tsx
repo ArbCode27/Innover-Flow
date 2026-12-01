@@ -165,7 +165,7 @@ export const ClientsView = ({
         const activity =
           progress.message === base.message
             ? base.activity
-            : [...base.activity, progress.message].slice(-6);
+            : [...base.activity, progress.message];
         return {
           status: progress.done ? "done" : "running",
           message: progress.message,

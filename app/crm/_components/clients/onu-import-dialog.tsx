@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { Copy } from "lucide-react";
+import { toast } from "sonner";
 import { CrmButton } from "../shared/crm-button";
 import {
   Dialog,
@@ -10,7 +13,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import type { OnuImportError } from "../../_lib/run-onu-import";
+import {
+  formatOnuImportError,
+  formatOnuImportLog,
+  type OnuImportError,
+} from "../../_lib/run-onu-import";
 
 export type OnuImportView = {
   status: "running" | "done" | "error";
@@ -42,6 +49,7 @@ type OnuImportDialogProps = {
 };
 
 export const OnuImportDialog = ({ view, onClose }: OnuImportDialogProps) => {
+  const [hasCopied, setHasCopied] = useState(false);
   const running = view?.status === "running";
   const percent = !view
     ? 0
@@ -50,7 +58,19 @@ export const OnuImportDialog = ({ view, onClose }: OnuImportDialogProps) => {
       : view.total
         ? Math.min(running ? 99 : 100, Math.round((view.processed / view.total) * 100))
         : 8;
-  const visibleErrors = view?.errors.slice(0, 8) || [];
+
+  const handleCopyLog = async () => {
+    if (!view) return;
+    const text = formatOnuImportLog(view);
+    try {
+      await navigator.clipboard.writeText(text);
+      setHasCopied(true);
+      toast.success("Registro copiado");
+      window.setTimeout(() => setHasCopied(false), 2000);
+    } catch {
+      toast.error("No se pudo copiar el registro");
+    }
+  };
 
   return (
     <Dialog
@@ -60,7 +80,7 @@ export const OnuImportDialog = ({ view, onClose }: OnuImportDialogProps) => {
       }}
     >
       <DialogContent
-        className="sm:max-w-md"
+        className="flex max-h-[min(92vh,860px)] flex-col gap-4 overflow-hidden sm:max-w-3xl"
         showCloseButton={!running}
         onInteractOutside={(event) => {
           if (running) event.preventDefault();
@@ -69,14 +89,14 @@ export const OnuImportDialog = ({ view, onClose }: OnuImportDialogProps) => {
           if (running) event.preventDefault();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {running ? "Importando equipos" : "Importación de equipos"}
           </DialogTitle>
-          <DialogDescription>{view?.message}</DialogDescription>
+          <DialogDescription className="select-text">{view?.message}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto pr-1">
           <div className="grid gap-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>
@@ -104,30 +124,44 @@ export const OnuImportDialog = ({ view, onClose }: OnuImportDialogProps) => {
             </div>
           </div>
 
-          {view?.activity.length ? (
-            <ul className="grid max-h-28 gap-1 overflow-y-auto text-xs text-muted-foreground">
-              {view.activity.map((line, index) => (
-                <li key={`${index}-${line}`}>{line}</li>
-              ))}
+          <section className="grid gap-2" aria-label="Registro de la importación">
+            <h3 className="text-sm font-medium">Avance</h3>
+            <ul className="grid max-h-40 select-text gap-1 overflow-y-auto rounded-lg border border-border/70 p-3 text-xs text-muted-foreground">
+              {view?.activity.length ? (
+                view.activity.map((line, index) => (
+                  <li key={`${index}-${line}`}>{line}</li>
+                ))
+              ) : (
+                <li>Sin avances.</li>
+              )}
             </ul>
-          ) : null}
 
-          {visibleErrors.length ? (
-            <ul className="grid max-h-28 gap-1 overflow-y-auto text-xs text-rose-600 dark:text-rose-300">
-              {visibleErrors.map((item) => (
-                <li key={`${item.row}-${item.message}`}>
-                  Fila {item.row}
-                  {item.name ? ` · ${item.name}` : ""}: {item.message}
-                </li>
-              ))}
-              {view && view.errors.length > visibleErrors.length ? (
-                <li>Y {view.errors.length - visibleErrors.length} errores más.</li>
-              ) : null}
+            <h3 className="text-sm font-medium">Errores</h3>
+            <ul className="grid max-h-64 select-text gap-1 overflow-y-auto rounded-lg border border-border/70 p-3 text-xs text-rose-600 dark:text-rose-300">
+              {view?.errors.length ? (
+                view.errors.map((item, index) => (
+                  <li key={`${item.row}-${index}-${item.message}`}>
+                    {formatOnuImportError(item)}
+                  </li>
+                ))
+              ) : (
+                <li className="text-muted-foreground">Sin errores.</li>
+              )}
             </ul>
-          ) : null}
+          </section>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
+          <CrmButton
+            type="button"
+            variant="secondary"
+            onClick={() => void handleCopyLog()}
+            disabled={!view}
+            aria-label="Copiar registro de la importación"
+          >
+            <Copy className="mr-2 size-4" aria-hidden="true" />
+            {hasCopied ? "Copiado" : "Copiar registro"}
+          </CrmButton>
           <CrmButton type="button" disabled={running} onClick={onClose}>
             {running ? "Importando…" : "Cerrar"}
           </CrmButton>

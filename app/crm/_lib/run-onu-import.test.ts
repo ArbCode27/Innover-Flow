@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chunkOnuImportRows, ONU_IMPORT_BATCH_SIZE } from "./run-onu-import.ts";
+import {
+  chunkOnuImportRows,
+  formatOnuImportLog,
+  ONU_IMPORT_BATCH_SIZE,
+} from "./run-onu-import.ts";
 
 describe("chunkOnuImportRows", () => {
   it("parte todos los seriales en lotes y no se detiene en 200", () => {
@@ -11,5 +15,20 @@ describe("chunkOnuImportRows", () => {
     assert.ok(chunks.every((chunk) => chunk.length <= ONU_IMPORT_BATCH_SIZE));
     assert.equal(chunks[0]?.[0], 1);
     assert.equal(chunks.at(-1)?.at(-1), 3206);
+  });
+});
+
+describe("formatOnuImportLog", () => {
+  it("incluye el avance y todos los errores para copiarlos", () => {
+    const log = formatOnuImportLog({
+      message: "Listo. 2 seriales revisados.",
+      linked: 1,
+      updated: 0,
+      activity: ["Lote 1 de 1: 1 vinculados y 0 actualizados."],
+      errors: [{ row: 17, name: "AIRAM CASTILLO", message: "SmartOLT no encontró ese serial." }],
+    });
+    assert.match(log, /1 vinculados, 0 actualizados, 1 con error/);
+    assert.match(log, /Lote 1 de 1: 1 vinculados y 0 actualizados/);
+    assert.match(log, /Fila 17 · AIRAM CASTILLO: SmartOLT no encontró ese serial/);
   });
 });

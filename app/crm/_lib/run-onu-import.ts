@@ -28,6 +28,28 @@ export type OnuImportProgress = OnuImportSummary & {
   message: string;
 };
 
+export const formatOnuImportError = (error: OnuImportError) =>
+  `Fila ${error.row}${error.name ? ` · ${error.name}` : ""}: ${error.message}`;
+
+export const formatOnuImportLog = (input: {
+  message: string;
+  linked: number;
+  updated: number;
+  activity: readonly string[];
+  errors: readonly OnuImportError[];
+}) => {
+  const summary = [
+    "Importación de equipos",
+    input.message.trim(),
+    `${input.linked} vinculados, ${input.updated} actualizados, ${input.errors.length} con error.`,
+  ];
+  const activity = input.activity.length ? [...input.activity] : ["Sin avances."];
+  const errors = input.errors.length
+    ? input.errors.map(formatOnuImportError)
+    : ["Sin errores."];
+  return [...summary, "", "Avance", ...activity, "", "Errores", ...errors].join("\n");
+};
+
 type BatchResult = {
   ok?: boolean;
   linked?: number;
