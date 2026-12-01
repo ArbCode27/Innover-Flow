@@ -22,15 +22,12 @@ import { ClientsControls, ClientsPagination } from "./clients-controls";
 import { ClientsStats } from "./clients-stats";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
 import { ClientsTable } from "./clients-table";
-
-type OnuImportError = { row: number; name: string; message: string };
-
-type OnuImportResult = {
-  linked: number;
-  updated: number;
-  skipped: number;
-  errors: OnuImportError[];
-};
+import { runOnuImport, type OnuImportProgress } from "../../_lib/run-onu-import";
+import {
+  emptyOnuImportView,
+  OnuImportDialog,
+  type OnuImportView,
+} from "./onu-import-dialog";
 
 interface ClientsViewProps {
   clients: Client[];
@@ -50,8 +47,9 @@ export const ClientsView = ({
   onClientsChanged,
 }: ClientsViewProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importLock = useRef(false);
   const [isImporting, setIsImporting] = useState(false);
-  const [importResult, setImportResult] = useState<OnuImportResult | null>(null);
+  const [importView, setImportView] = useState<OnuImportView | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [viewingClient, setViewingClient] = useState<Client | null>(null);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -155,41 +153,54 @@ export const ClientsView = ({
     }
   };
 
-  const handleImportFile = async (file: File) => {
+  const handleImportFile = (file: File) => {
+    if (importLock.current) return;
+    importLock.current = true;
     setIsImporting(true);
-    try {
-      const body = new FormData();
-      body.set("file", file);
-      const response = await fetch("/api/crm/clients/onu-import", {
-        method: "POST",
-        body,
+    setImportView(emptyOnuImportView());
+
+    void runOnuImport(file, (progress: OnuImportProgress) => {
+      setImportView((current) => {
+        const base = current || emptyOnuImportView();
+        const activity =
+          progress.message === base.message
+            ? base.activity
+            : [...base.activity, progress.message].slice(-6);
+        return {
+          status: progress.done ? "done" : "running",
+          message: progress.message,
+          total: progress.total,
+          processed: progress.processed,
+          linked: progress.linked,
+          updated: progress.updated,
+          skipped: progress.skipped,
+          errors: progress.errors,
+          activity,
+        };
       });
-      const payload = (await response.json()) as OnuImportResult & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!response.ok || payload.ok === false) {
-        throw new Error(payload.error || "No se pudo importar la plantilla");
-      }
-      setImportResult({
-        linked: payload.linked,
-        updated: payload.updated,
-        skipped: payload.skipped,
-        errors: payload.errors || [],
+    })
+      .then(async (result) => {
+        if (!result.linked && !result.updated) return;
+        try {
+          await onClientsChanged?.();
+        } catch (refreshError) {
+          console.error("[ONU_IMPORT] refresh", refreshError);
+        }
+      })
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error ? error.message : "No se pudo importar la plantilla";
+        setImportView((current) => ({
+          ...(current || emptyOnuImportView()),
+          status: "error",
+          message,
+        }));
+        toast.error(message);
+      })
+      .finally(() => {
+        importLock.current = false;
+        setIsImporting(false);
       });
-      if (payload.linked || payload.updated) {
-        await onClientsChanged?.();
-      }
-      toast.success(
-        `${payload.linked} equipos vinculados, ${payload.updated} actualizados`,
-      );
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "No se pudo importar la plantilla",
-      );
-    } finally {
-      setIsImporting(false);
-    }
   };
 
   const viewingFromList =
@@ -243,26 +254,6 @@ export const ClientsView = ({
         </div>
       </div>
       <div className="space-y-5">
-        {importResult ? (
-          <div className="rounded-xl border border-border/70 p-3 text-sm">
-            <p className="font-medium">
-              {importResult.linked} vinculados, {importResult.updated} actualizados
-              {importResult.errors.length
-                ? `, ${importResult.errors.length} con error`
-                : ""}
-            </p>
-            {importResult.errors.length ? (
-              <ul className={`mt-2 grid gap-1 ${CRM_SURFACES.textMuted}`}>
-                {importResult.errors.slice(0, 8).map((item) => (
-                  <li key={`${item.row}-${item.message}`}>
-                    Fila {item.row}
-                    {item.name ? ` · ${item.name}` : ""}: {item.message}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
         <ClientsStats clients={clients} tickets={tickets} />
         {clients.length ? (
           <ClientsControls
@@ -295,6 +286,7 @@ export const ClientsView = ({
           onPageSizeChange={handlePageSizeChange}
         />
       </div>
+      <OnuImportDialog view={importView} onClose={() => setImportView(null)} />
       <ClientFormDialog
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
