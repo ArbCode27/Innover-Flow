@@ -11,10 +11,12 @@ import {
   withOptionalOrganizationWispro,
   type WisproInvoice,
 } from "@/app/api/crm/_lib/wispro-api";
+import { refreshClientBillingFromSae } from "@/app/api/crm/_lib/sae-billing-refresh";
 import { refreshClientBillingFromWispro } from "@/app/api/crm/_lib/wispro-billing-refresh";
 import { parseClientEnvoicing } from "@/app/crm/_lib/client-profile-utils";
 import {
   formatBcvRateDisplay,
+  resolveAppBillingSystem,
   toAppClientDto,
   toAppInvoiceDto,
   type AppClientDto,
@@ -38,6 +40,11 @@ export type AppBillingPayload = {
   ppp_profile: string | null;
   zone: string | null;
   wispro_linked: boolean;
+  sae_linked: boolean;
+  service_linked: boolean;
+  billing_system: AppClientDto["billing_system"];
+  fecha_corte: string | null;
+  suscripcion: number | null;
   billing_stale: boolean;
   office_closed: boolean;
   next_open_label: string | null;
@@ -49,21 +56,29 @@ export type AppBillingPayload = {
 const resolveDueHint = (input: {
   hasDebt: boolean;
   serviceSuspended: boolean;
-  wisproLinked: boolean;
+  serviceLinked: boolean;
+  fechaCorte?: string | null;
 }) => {
-  if (!input.wisproLinked) {
+  if (!input.serviceLinked) {
     return "Tu cuenta aún no está vinculada al servicio. Contacta a soporte.";
   }
   if (input.serviceSuspended) {
     return "Reporta tu pago para que un asesor revise la reconexión.";
   }
   if (input.hasDebt) {
+    if (input.fechaCorte) {
+      return `Paga antes de la fecha de corte (${input.fechaCorte}) y evita la suspensión del servicio.`;
+    }
     return "Paga antes de la fecha de corte y evita la suspensión del servicio.";
   }
   return null;
 };
 
-const resolvePeriodLabel = (invoices: AppInvoiceDto[]) => {
+const resolvePeriodLabel = (
+  invoices: AppInvoiceDto[],
+  fechaCorte?: string | null,
+) => {
+  if (fechaCorte) return `Corte ${fechaCorte}`;
   const first = invoices[0];
   if (!first) return null;
   if (first.period_to) return first.period_to;
@@ -96,11 +111,12 @@ const inFlightBillingRefreshes = new Set<number>();
 export const triggerBackgroundBillingRefresh = (input: {
   supabase: SupabaseClient;
   clientId: number;
-  wisproId: string;
   organizationId: string;
   envoicing?: string | null;
   clientName?: string | null;
   cedula?: string | null;
+  wisproId?: string | null;
+  saeAbonadoId?: string | null;
 }) => {
   if (inFlightBillingRefreshes.has(input.clientId)) {
     return;
@@ -109,30 +125,51 @@ export const triggerBackgroundBillingRefresh = (input: {
 
   scheduleBackgroundTask(async () => {
     try {
-      await withOptionalOrganizationWispro(input.organizationId, async () => {
-        let pendingInvoices: WisproInvoice[] | undefined = undefined;
-        if (input.cedula) {
-          try {
-            pendingInvoices = await listPendingInvoicesForClient({
-              wisproClientId: input.wisproId,
-              cedula: input.cedula,
-            });
-          } catch (e) {
-            console.warn("[APP_BILLING] background pending invoices failed", e);
-          }
-        }
+      const wisproId = String(input.wisproId || "").trim();
+      const saeAbonadoId = String(input.saeAbonadoId || "").trim();
 
-        await refreshClientBillingFromWispro({
+      if (wisproId) {
+        await withOptionalOrganizationWispro(input.organizationId, async () => {
+          let pendingInvoices: WisproInvoice[] | undefined = undefined;
+          if (input.cedula) {
+            try {
+              pendingInvoices = await listPendingInvoicesForClient({
+                wisproClientId: wisproId,
+                cedula: input.cedula,
+              });
+            } catch (e) {
+              console.warn(
+                "[APP_BILLING] background pending invoices failed",
+                e,
+              );
+            }
+          }
+
+          await refreshClientBillingFromWispro({
+            supabase: input.supabase,
+            clientId: input.clientId,
+            wisproId,
+            envoicing: input.envoicing,
+            clientName: input.clientName,
+            force: true,
+            pendingInvoices,
+            timeoutMs: 10_000,
+          });
+        });
+        return;
+      }
+
+      if (saeAbonadoId) {
+        await refreshClientBillingFromSae({
           supabase: input.supabase,
           clientId: input.clientId,
-          wisproId: input.wisproId,
+          organizationId: input.organizationId,
+          saeAbonadoId,
           envoicing: input.envoicing,
-          clientName: input.clientName,
           force: true,
-          pendingInvoices,
           timeoutMs: 10_000,
         });
-      });
+      }
     } catch (err) {
       console.warn("[APP_BILLING] background refresh failed", err);
     } finally {
@@ -147,8 +184,11 @@ export const maybeRefreshAppClientBilling = async (input: {
   organizationId: string;
   force?: boolean;
 }): Promise<{ client: AppClientRow; billingStale: boolean }> => {
+  const billingSystem = resolveAppBillingSystem(input.client);
   const wisproId = String(input.client.wispro_id || "").trim();
-  if (!wisproId) {
+  const saeAbonadoId = String(input.client.sae_abonado_id || "").trim();
+
+  if (!billingSystem) {
     return { client: input.client, billingStale: false };
   }
 
@@ -159,41 +199,47 @@ export const maybeRefreshAppClientBilling = async (input: {
   const isFresh =
     Number.isFinite(ageMs) && ageMs >= 0 && ageMs < APP_BILLING_FRESH_TTL_MS;
 
-  // 1. Snapshot fresco (< 30 min) y sin force refresh: responder de inmediato en 0ms
   if (!input.force && isFresh && hasSnapshot) {
     return { client: input.client, billingStale: false };
   }
 
-  // 2. Stale-While-Revalidate: si hay datos previos pero desactualizados (o sin force),
-  // responder de inmediato con billing_stale: true y delegar el refresco asíncrono
   if (!input.force && hasSnapshot) {
     triggerBackgroundBillingRefresh({
       supabase: input.supabase,
       clientId: Number(input.client.id),
-      wisproId,
       organizationId: input.organizationId,
       envoicing: input.client.envoicing,
       clientName: input.client.name,
       cedula: input.client.cedula,
+      wisproId: wisproId || null,
+      saeAbonadoId: saeAbonadoId || null,
     });
 
     return { client: input.client, billingStale: true };
   }
 
-  // 3. Force refresh explícito (pull-to-refresh) o cliente nuevo sin ningún snapshot previo
-  const refresh = await withOptionalOrganizationWispro(
-    input.organizationId,
-    () =>
-      refreshClientBillingFromWispro({
-        supabase: input.supabase,
-        clientId: Number(input.client.id),
-        wisproId,
-        envoicing: input.client.envoicing,
-        clientName: input.client.name,
-        force: Boolean(input.force),
-        timeoutMs: 5_000,
-      }),
-  );
+  const refresh =
+    billingSystem === "wispro"
+      ? await withOptionalOrganizationWispro(input.organizationId, () =>
+          refreshClientBillingFromWispro({
+            supabase: input.supabase,
+            clientId: Number(input.client.id),
+            wisproId,
+            envoicing: input.client.envoicing,
+            clientName: input.client.name,
+            force: Boolean(input.force),
+            timeoutMs: 5_000,
+          }),
+        )
+      : await refreshClientBillingFromSae({
+          supabase: input.supabase,
+          clientId: Number(input.client.id),
+          organizationId: input.organizationId,
+          saeAbonadoId,
+          envoicing: input.client.envoicing,
+          force: Boolean(input.force),
+          timeoutMs: 5_000,
+        });
 
   const billingStale =
     !refresh.ok &&
@@ -249,7 +295,6 @@ export const buildAppBillingPayload = async (input: {
         concept: inv.concept ?? null,
       }));
     } else if (input.force && clientDto.cedula) {
-      // Solo hacer llamada de red bloqueante a Wispro si es un pull-to-refresh forzado explícito
       try {
         const invoices = await withOptionalOrganizationWispro(
           input.organizationId,
@@ -285,7 +330,7 @@ export const buildAppBillingPayload = async (input: {
     if (fx.ok && typeof fx.bcv_rate === "number") {
       bcvRateDisplay = formatBcvRateDisplay(fx.bcv_rate);
     }
-  } else if (!clientDto.wispro_linked) {
+  } else if (!clientDto.service_linked) {
     debtUsdFormatted = null;
   }
 
@@ -305,14 +350,20 @@ export const buildAppBillingPayload = async (input: {
     ppp_profile: clientDto.ppp_profile,
     zone: clientDto.zone,
     wispro_linked: clientDto.wispro_linked,
+    sae_linked: clientDto.sae_linked,
+    service_linked: clientDto.service_linked,
+    billing_system: clientDto.billing_system,
+    fecha_corte: clientDto.fecha_corte,
+    suscripcion: clientDto.suscripcion,
     billing_stale: Boolean(input.billingStale),
     office_closed: Boolean(office.enabled && office.closed),
     next_open_label: office.nextOpenLabel,
-    period_label: resolvePeriodLabel(pendingInvoices),
+    period_label: resolvePeriodLabel(pendingInvoices, clientDto.fecha_corte),
     due_hint: resolveDueHint({
       hasDebt: clientDto.has_debt,
       serviceSuspended: clientDto.service_suspended,
-      wisproLinked: clientDto.wispro_linked,
+      serviceLinked: clientDto.service_linked,
+      fechaCorte: clientDto.fecha_corte,
     }),
     pending_invoices: pendingInvoices,
   };

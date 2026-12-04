@@ -21,7 +21,7 @@ import { toSessionClientDto } from "../_lib/app-client-dtos";
 import type { AppClientRow } from "../_lib/load-app-client";
 import {
   APP_ORGANIZATION_PROFILE_COLUMNS,
-  toAppOrganizationProfile,
+  loadAppOrganizationProfile,
   type AppOrganizationProfileSource,
 } from "../_lib/organization-profile";
 
@@ -230,7 +230,7 @@ export const POST = async (request: NextRequest) => {
       return NextResponse.json({
         token,
         role: "customer",
-        organization: toAppOrganizationProfile(targetOrgData),
+        organization: await loadAppOrganizationProfile(supabase, targetOrgData),
         client: toSessionClientDto(client as AppClientRow),
         technician: null,
         conversation: {
@@ -381,7 +381,8 @@ export const POST = async (request: NextRequest) => {
       return NextResponse.json({
         token,
         role,
-        organization: toAppOrganizationProfile(
+        organization: await loadAppOrganizationProfile(
+          supabase,
           organization as AppOrganizationProfileSource,
         ),
         client: null,
@@ -460,7 +461,8 @@ export const POST = async (request: NextRequest) => {
     return NextResponse.json({
       token,
       role: "customer",
-      organization: toAppOrganizationProfile(
+      organization: await loadAppOrganizationProfile(
+        supabase,
         organization as AppOrganizationProfileSource,
       ),
       client: toSessionClientDto(client as AppClientRow),

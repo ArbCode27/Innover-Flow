@@ -5,7 +5,8 @@ import { assertAppChannelSecret } from "../_lib/app-session";
 import { APP_ERROR_CODES, AppApiError, toAppErrorResponse } from "../_lib/app-errors";
 import {
   APP_ORGANIZATION_PROFILE_COLUMNS,
-  toAppOrganizationProfile,
+  loadAppOrganizationProfile,
+  type AppOrganizationProfile,
   type AppOrganizationProfileSource,
 } from "../_lib/organization-profile";
 
@@ -16,9 +17,9 @@ const CACHE_HEADERS = {
 const UNAVAILABLE =
   "Tu proveedor no está disponible en este momento. Contacte a soporte.";
 
-const organizationResponse = (row: AppOrganizationProfileSource) =>
+const organizationResponse = (profile: AppOrganizationProfile) =>
   NextResponse.json(
-    { organization: toAppOrganizationProfile(row) },
+    { organization: profile },
     { headers: CACHE_HEADERS },
   );
 
@@ -71,7 +72,8 @@ export const GET = async (request: NextRequest) => {
     const authorization = request.headers.get("authorization")?.trim() || "";
     if (authorization.toLowerCase().startsWith("bearer ")) {
       const session = await getAppAuthContext(request);
-      const { data, error } = await getSupabaseAdmin()
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
         .from("organizations")
         .select(APP_ORGANIZATION_PROFILE_COLUMNS)
         .eq("id", session.organizationId)
@@ -86,13 +88,23 @@ export const GET = async (request: NextRequest) => {
         );
       }
 
-      return organizationResponse(data as AppOrganizationProfileSource);
+      return organizationResponse(
+        await loadAppOrganizationProfile(
+          supabase,
+          data as AppOrganizationProfileSource,
+        ),
+      );
     }
 
     assertAppChannelSecret(request);
     const slug = request.nextUrl.searchParams.get("slug")?.trim() || "";
     const row = await loadOrganizationForLogin(slug);
-    return organizationResponse(row as AppOrganizationProfileSource);
+    return organizationResponse(
+      await loadAppOrganizationProfile(
+        getSupabaseAdmin(),
+        row as AppOrganizationProfileSource,
+      ),
+    );
   } catch (error) {
     return toAppErrorResponse(error, {
       code: APP_ERROR_CODES.ORGANIZATION_LOAD_FAILED,

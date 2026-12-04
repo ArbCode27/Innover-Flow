@@ -130,22 +130,36 @@ export const ClientsView = ({
 
   const handleDownloadTemplate = async () => {
     try {
-      const response = await fetch("/api/crm/clients/onu-template", {
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(payload?.error || "No se pudo descargar la plantilla");
+      let part = 1;
+      let parts = 1;
+      while (part <= parts) {
+        const response = await fetch(`/api/crm/clients/onu-template?part=${part}`, {
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(payload?.error || "No se pudo descargar la plantilla");
+        }
+        parts = Number(response.headers.get("X-Onu-Template-Parts") || 1);
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download =
+          parts === 1
+            ? "plantilla-equipos.xlsx"
+            : `plantilla-equipos-${part}-de-${parts}.xlsx`;
+        link.click();
+        URL.revokeObjectURL(url);
+        part += 1;
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "plantilla-equipos.xlsx";
-      link.click();
-      URL.revokeObjectURL(url);
+      toast.success(
+        parts === 1
+          ? "Plantilla descargada"
+          : `Se descargaron ${parts} plantillas de hasta 500 clientes`,
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "No se pudo descargar la plantilla",

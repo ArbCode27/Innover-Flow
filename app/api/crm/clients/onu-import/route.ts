@@ -8,6 +8,7 @@ import {
 } from "@/app/api/crm/_lib/onu-directory";
 import { parseOnuWorkbook } from "@/app/api/crm/_lib/onu-workbook";
 import {
+  ONU_TEMPLATE_MAX_CLIENTS,
   resolveOnuImportClient,
   type OnuImportRow,
 } from "@/app/crm/_lib/onu-import";
@@ -88,6 +89,15 @@ const prepareFile = async (request: NextRequest) => {
       {
         ok: false,
         error: "Ninguna fila tiene serial. Completa la columna Serial del equipo.",
+      },
+      { status: 400 },
+    );
+  }
+  if (parsed.rows.length > ONU_TEMPLATE_MAX_CLIENTS) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Cada plantilla admite hasta ${ONU_TEMPLATE_MAX_CLIENTS} seriales. Divide el archivo para no superar el límite de consultas.`,
       },
       { status: 400 },
     );

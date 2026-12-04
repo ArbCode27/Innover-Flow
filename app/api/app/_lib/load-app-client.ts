@@ -21,8 +21,12 @@ export type AppClientRow = Pick<
   | "zone"
   | "account"
   | "wispro_id"
+  | "sae_abonado_id"
   | "envoicing"
 >;
+
+export const APP_CLIENT_SELECT =
+  "id, organization_id, name, phone, cedula, app_enabled, plan, zone, account, wispro_id, sae_abonado_id, envoicing";
 
 export const normalizeAppAccountStatus = (
   value: string | null | undefined,
@@ -39,9 +43,7 @@ export const loadAppClient = async (
 ): Promise<AppClientRow> => {
   const { data, error } = await supabase
     .from("clients")
-    .select(
-      "id, organization_id, name, phone, cedula, app_enabled, plan, zone, account, wispro_id, envoicing",
-    )
+    .select(APP_CLIENT_SELECT)
     .eq("id", input.clientId)
     .eq("organization_id", input.organizationId)
     .maybeSingle();

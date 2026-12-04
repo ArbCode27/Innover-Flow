@@ -60,6 +60,12 @@ export interface ClientEnvoicingData {
   planName?: string | null;
   pppProfile?: string | null;
   pendingInvoices?: CachedInvoiceItem[];
+  /** Billing provider that last wrote this snapshot. */
+  source?: "wispro" | "sae" | string;
+  /** SAE cut-off date (ISO), when source is sae. */
+  fechaCorte?: string | null;
+  /** SAE subscription amount, when source is sae. */
+  suscripcion?: number | null;
 }
 
 export const parseClientEnvoicing = (
@@ -75,6 +81,9 @@ export const parseClientEnvoicing = (
       contractId?: string | null;
       planName?: string | null;
       pppProfile?: string | null;
+      source?: string;
+      fechaCorte?: string | null;
+      suscripcion?: number | null;
       wisproCustomer?: { national_identification_number?: string };
     };
 
@@ -105,6 +114,14 @@ export const parseClientEnvoicing = (
       pendingInvoices: Array.isArray(parsed.pendingInvoices)
         ? (parsed.pendingInvoices as CachedInvoiceItem[])
         : undefined,
+      source: typeof parsed.source === "string" ? parsed.source : undefined,
+      fechaCorte:
+        typeof parsed.fechaCorte === "string" ? parsed.fechaCorte : null,
+      suscripcion:
+        typeof parsed.suscripcion === "number" &&
+        Number.isFinite(parsed.suscripcion)
+          ? parsed.suscripcion
+          : null,
     };
   } catch {
     return null;

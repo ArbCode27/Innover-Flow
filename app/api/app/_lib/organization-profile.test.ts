@@ -30,8 +30,31 @@ describe("organization profile", () => {
         logo_url: "https://cdn.example/logo.png",
         timezone: "America/Caracas",
         currency: "USD",
+        parent: null,
       },
     );
+  });
+
+  it("adjunta la organización principal cuando la sesión es una franquicia", () => {
+    const profile = toAppOrganizationProfile(
+      {
+        id: "franchise-1",
+        name: "Star Conectados",
+        slug: "star",
+        parent_organization_id: "parent-1",
+      },
+      {
+        id: "parent-1",
+        name: "  Conexiones Innover  ",
+        logo_url: " https://cdn.example/parent.png ",
+      },
+    );
+
+    assert.deepEqual(profile.parent, {
+      id: "parent-1",
+      name: "Conexiones Innover",
+      logo_url: "https://cdn.example/parent.png",
+    });
   });
 
   it("usa zona horaria y moneda por defecto cuando no están cargadas", () => {

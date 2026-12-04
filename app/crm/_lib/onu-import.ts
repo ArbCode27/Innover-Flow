@@ -22,6 +22,23 @@ export const ONU_TEMPLATE_HEADERS = [
   "Serial del equipo",
 ] as const;
 
+export const ONU_TEMPLATE_MAX_CLIENTS = 500;
+
+export const sliceOnuTemplateClients = <T>(
+  clients: readonly T[],
+  part: number,
+  size = ONU_TEMPLATE_MAX_CLIENTS,
+) => {
+  const parts = Math.max(1, Math.ceil(clients.length / size));
+  const current = Number.isFinite(part) ? Math.min(Math.max(Math.trunc(part), 1), parts) : 1;
+  const start = (current - 1) * size;
+  return {
+    part: current,
+    parts,
+    clients: clients.slice(start, start + size),
+  };
+};
+
 const headerKey = (value: unknown) =>
   String(value || "")
     .normalize("NFD")

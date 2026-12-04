@@ -3,6 +3,7 @@ import {
   parseClientEnvoicing,
   resolveActivePlanLabel,
 } from "@/app/crm/_lib/client-profile-utils";
+import { saeContractStatusLabel } from "@/app/crm/_lib/sae-chat-profile";
 import type { ClientAccountStatus } from "@/app/crm/_lib/types";
 import type { WisproContract, WisproInvoice } from "@/app/api/crm/_lib/wispro-api";
 import { formatUsd } from "@/app/api/crm/_lib/dolarvzla-rate";
@@ -46,6 +47,8 @@ export const formatBcvRateDisplay = (rate: number) => {
   return `${withThousands},${decPart} Bs/$`;
 };
 
+export type AppBillingSystem = "wispro" | "sae" | null;
+
 export type AppClientDto = {
   id: number;
   name: string;
@@ -53,8 +56,15 @@ export type AppClientDto = {
   cedula: string | null;
   app_enabled: boolean;
   zone: string | null;
+  /** True when Wispro id is present (Wispro-specific UI). */
   wispro_linked: boolean;
   wispro_id: string | null;
+  /** True when SAE abonado id is present. */
+  sae_linked: boolean;
+  sae_abonado_id: string | null;
+  /** True when the client is linked to Wispro or SAE billing. */
+  service_linked: boolean;
+  billing_system: AppBillingSystem;
   account: ClientAccountStatus;
   plan: string | null;
   debt: number | null;
@@ -66,14 +76,28 @@ export type AppClientDto = {
   plan_name: string | null;
   ppp_profile: string | null;
   calculated_at: string | null;
+  fecha_corte: string | null;
+  suscripcion: number | null;
+};
+
+export const resolveAppBillingSystem = (client: {
+  wispro_id?: string | null;
+  sae_abonado_id?: string | null;
+}): AppBillingSystem => {
+  if (String(client.wispro_id || "").trim()) return "wispro";
+  if (String(client.sae_abonado_id || "").trim()) return "sae";
+  return null;
 };
 
 export const toAppClientDto = (client: AppClientRow): AppClientDto => {
   const wisproId = String(client.wispro_id || "").trim() || null;
+  const saeAbonadoId = String(client.sae_abonado_id || "").trim() || null;
+  const billingSystem = resolveAppBillingSystem(client);
+  const serviceLinked = Boolean(billingSystem);
   const snapshot = parseClientEnvoicing(client.envoicing);
   const account = normalizeAppAccountStatus(
     (client.account as ClientAccountStatus | null) ||
-      (wisproId ? null : "Prospecto"),
+      (serviceLinked ? null : "Prospecto"),
   );
   const planName = snapshot?.planName ?? null;
   const pppProfile = snapshot?.pppProfile ?? null;
@@ -83,6 +107,11 @@ export const toAppClientDto = (client: AppClientRow): AppClientDto => {
     clientPlan: client.plan,
   });
   const contractState = snapshot?.contractState ?? null;
+  const contractStateLabel =
+    billingSystem === "sae"
+      ? saeContractStatusLabel(contractState) ||
+        formatContractStateLabel(contractState)
+      : formatContractStateLabel(contractState);
 
   return {
     id: Number(client.id),
@@ -93,17 +122,24 @@ export const toAppClientDto = (client: AppClientRow): AppClientDto => {
     zone: client.zone?.trim() || null,
     wispro_linked: Boolean(wisproId),
     wispro_id: wisproId,
+    sae_linked: Boolean(saeAbonadoId),
+    sae_abonado_id: saeAbonadoId,
+    service_linked: serviceLinked,
+    billing_system: billingSystem,
     account,
     plan: plan === "Sin plan activo" ? null : plan,
     debt: typeof snapshot?.debt === "number" ? snapshot.debt : null,
     has_debt: Boolean(snapshot?.hasDebt),
     service_suspended: Boolean(snapshot?.serviceSuspended),
     contract_state: contractState,
-    contract_state_label: formatContractStateLabel(contractState),
+    contract_state_label: contractStateLabel,
     contract_id: snapshot?.contractId ?? null,
     plan_name: planName,
     ppp_profile: pppProfile,
     calculated_at: snapshot?.calculatedAt ?? null,
+    fecha_corte: snapshot?.fechaCorte ?? null,
+    suscripcion:
+      typeof snapshot?.suscripcion === "number" ? snapshot.suscripcion : null,
   };
 };
 
@@ -119,6 +155,10 @@ export const toSessionClientDto = (client: AppClientRow) => {
     zone: dto.zone,
     wispro_linked: dto.wispro_linked,
     wispro_id: dto.wispro_id,
+    sae_linked: dto.sae_linked,
+    sae_abonado_id: dto.sae_abonado_id,
+    service_linked: dto.service_linked,
+    billing_system: dto.billing_system,
     account: dto.account,
     plan: dto.plan,
     debt: dto.debt,
@@ -130,6 +170,8 @@ export const toSessionClientDto = (client: AppClientRow) => {
     plan_name: dto.plan_name,
     ppp_profile: dto.ppp_profile,
     calculated_at: dto.calculated_at,
+    fecha_corte: dto.fecha_corte,
+    suscripcion: dto.suscripcion,
   };
 };
 
