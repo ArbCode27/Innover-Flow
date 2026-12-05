@@ -30,6 +30,9 @@ export const PaymentMethodsSettingsSection = ({
   const [methods, setMethods] = useState<OrganizationPaymentMethod[]>([]);
   const [saeConnected, setSaeConnected] = useState(false);
   const [saeAccounts, setSaeAccounts] = useState<SaeBankAccount[]>([]);
+  const [organizationLabels, setOrganizationLabels] = useState<
+    Record<string, string>
+  >({});
   const [organizationId, setOrganizationId] = useState("");
   const [busyKey, setBusyKey] = useState<PaymentMethodKey | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -50,6 +53,7 @@ export const PaymentMethodsSettingsSection = ({
         methods?: OrganizationPaymentMethod[];
         sae_connected?: boolean;
         sae_accounts?: SaeBankAccount[];
+        organization_labels?: Record<string, string>;
         error?: string;
       };
       if (!response.ok) {
@@ -59,6 +63,7 @@ export const PaymentMethodsSettingsSection = ({
       setMethods(next);
       setSaeConnected(Boolean(payload.sae_connected));
       setSaeAccounts(payload.sae_accounts || []);
+      setOrganizationLabels(payload.organization_labels || {});
       setOrganizationId(next[0]?.organization_id || "");
     } catch (error) {
       setLoadError(
@@ -261,6 +266,7 @@ export const PaymentMethodsSettingsSection = ({
         {saeConnected ? (
           <SaeBanksSettings
             accounts={saeAccounts}
+            organizationLabels={organizationLabels}
             canEdit={canEdit}
             onAccountsChange={setSaeAccounts}
           />

@@ -11,7 +11,8 @@ import {
   paymentMethodUpsertSchema,
   upsertOrganizationPaymentMethod,
 } from "../_lib/organization-payment-methods";
-import { listOrganizationSaeAccounts } from "../_lib/sae-accounts";
+import { resolveOrganizationScope } from "../_lib/organization-scope";
+import { listOrganizationSaeAccountsInScope } from "../_lib/sae-accounts";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
 
 const putBodySchema = z.object({
@@ -71,8 +72,9 @@ export const GET = async (request: NextRequest) => {
       migrationPending = true;
     }
 
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
     const [saeAccounts, integrationResult] = await Promise.all([
-      listOrganizationSaeAccounts(supabase, context.organizationId, {
+      listOrganizationSaeAccountsInScope(supabase, scope.readOrganizationIds, {
         activeOnly: true,
       }),
       supabase
@@ -84,12 +86,23 @@ export const GET = async (request: NextRequest) => {
     ]);
     if (integrationResult.error) throw integrationResult.error;
 
+    const organizationLabels: Record<string, string> = {
+      [context.organizationId]: "Esta organización",
+    };
+    for (const franchise of scope.franchises) {
+      organizationLabels[franchise.id] =
+        franchise.saeFranchiseName && franchise.saeFranchiseName !== franchise.name
+          ? `${franchise.name} · ${franchise.saeFranchiseName}`
+          : franchise.name;
+    }
+
     return NextResponse.json({
       methods,
       can_edit: canManageOrganization(context),
       migration_pending: migrationPending || undefined,
       sae_connected: integrationResult.data?.status === "connected",
       sae_accounts: saeAccounts,
+      organization_labels: organizationLabels,
     });
   } catch (error) {
     return handleError(error);

@@ -197,10 +197,12 @@ const SaePagoMovilDialog = ({
 
 export const SaeBanksSettings = ({
   accounts,
+  organizationLabels = {},
   canEdit,
   onAccountsChange,
 }: {
   accounts: SaeBankAccount[];
+  organizationLabels?: Record<string, string>;
   canEdit: boolean;
   onAccountsChange: Dispatch<SetStateAction<SaeBankAccount[]>>;
 }) => {
@@ -324,6 +326,11 @@ export const SaeBanksSettings = ({
                   <p className="font-mono text-xs">
                     {account.numero_cuenta || "Sin número de cuenta"}
                   </p>
+                  {organizationLabels[account.organization_id] ? (
+                    <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                      Franquicia: {organizationLabels[account.organization_id]}
+                    </p>
+                  ) : null}
                   <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
                     {statusLabel(account)}
                     {account.app_method === "pago_movil" && account.phone

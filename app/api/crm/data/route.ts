@@ -217,6 +217,31 @@ export const GET = async (request: NextRequest) => {
       return NextResponse.json({ data: data || [] });
     }
 
+    if (resource === "conversation") {
+      const conversationId = Number(
+        request.nextUrl.searchParams.get("conversationId"),
+      );
+      if (!Number.isInteger(conversationId) || conversationId <= 0) {
+        return NextResponse.json({ error: "Conversación inválida" }, { status: 400 });
+      }
+      const { data, error } = await supabase
+        .from("conversations")
+        .select("*")
+        .in("organization_id", readOrganizationIds)
+        .eq("id", conversationId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ data: null });
+      if (
+        context.organizationRole === "advisor" &&
+        data.agent_id &&
+        data.agent_id !== context.agentId
+      ) {
+        return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
+      }
+      return NextResponse.json({ data });
+    }
+
     if (resource === "client") {
       const clientId = Number(request.nextUrl.searchParams.get("clientId"));
       const { data, error } = await supabase

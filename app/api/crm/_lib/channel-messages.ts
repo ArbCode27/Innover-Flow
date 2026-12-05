@@ -45,6 +45,8 @@ export type PersistInboundInput = {
   /** Default client. Use technician for canal de campo. */
   senderType?: "client" | "technician";
   sentBy?: string | null;
+  /** Client-generated idempotency key (retries after timeout). */
+  clientMessageId?: string | null;
 };
 
 export const persistOutboundMessage = async (
@@ -133,6 +135,62 @@ export const persistOutboundMessage = async (
   return saved;
 };
 
+const bumpConversationOnInbound = async (
+  supabase: SupabaseClient,
+  input: {
+    organizationId: string;
+    conversationId: number;
+    preview: string;
+    at: string;
+  },
+) => {
+  const { error: rpcError } = await supabase.rpc("bump_conversation_on_inbound", {
+    p_conversation_id: input.conversationId,
+    p_organization_id: input.organizationId,
+    p_preview: input.preview,
+    p_at: input.at,
+  });
+
+  if (!rpcError) return;
+
+  // Fallback until migration is applied, or if RPC is unavailable.
+  if (
+    !/bump_conversation_on_inbound|schema cache|does not exist|42883/i.test(
+      rpcError.message,
+    )
+  ) {
+    logMessageEvent(
+      "db_insert_failed",
+      {
+        direction: "in",
+        conversationId: input.conversationId,
+        organizationId: input.organizationId,
+        error: rpcError.message,
+        phase: "bump_rpc",
+      },
+      "warn",
+    );
+  }
+
+  const { data: conversation } = await supabase
+    .from("conversations")
+    .select("unread")
+    .eq("id", input.conversationId)
+    .maybeSingle();
+
+  await supabase
+    .from("conversations")
+    .update({
+      preview: input.preview.slice(0, 180),
+      updated_at: input.at,
+      last_message_at: input.at,
+      unread: Number(conversation?.unread || 0) + 1,
+      status: "abierto",
+    })
+    .eq("id", input.conversationId)
+    .eq("organization_id", input.organizationId);
+};
+
 export const persistInboundMessage = async (
   supabase: SupabaseClient,
   input: PersistInboundInput,
@@ -142,34 +200,87 @@ export const persistInboundMessage = async (
   const sentBy =
     input.sentBy?.trim() ||
     (senderType === "technician" ? "Técnico" : "Cliente");
+  const clientMessageId = input.clientMessageId?.trim() || null;
+  const metadata = {
+    channel: "app",
+    ...(input.metadata || {}),
+    ...(clientMessageId ? { client_message_id: clientMessageId } : {}),
+  };
+
+  const insertPayload: Record<string, unknown> = {
+    organization_id: input.organizationId,
+    conversation_id: input.conversationId,
+    type: "in",
+    content: input.content,
+    sender_type: senderType,
+    sent_by: sentBy,
+    status: "delivered",
+    created_at: now,
+    media_url: input.mediaUrl || null,
+    media_type: input.mediaType || null,
+    mime_type: input.mimeType || null,
+    caption: input.caption || null,
+    metadata,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+    location_name: input.locationName || null,
+    location_address: input.locationAddress || null,
+  };
+
+  if (clientMessageId) {
+    insertPayload.client_message_id = clientMessageId;
+  }
+
   const { data: saved, error } = await supabase
     .from("messages")
-    .insert({
-      organization_id: input.organizationId,
-      conversation_id: input.conversationId,
-      type: "in",
-      content: input.content,
-      sender_type: senderType,
-      sent_by: sentBy,
-      status: "delivered",
-      created_at: now,
-      media_url: input.mediaUrl || null,
-      media_type: input.mediaType || null,
-      mime_type: input.mimeType || null,
-      caption: input.caption || null,
-      metadata: {
-        channel: "app",
-        ...(input.metadata || {}),
-      },
-      latitude: input.latitude ?? null,
-      longitude: input.longitude ?? null,
-      location_name: input.locationName || null,
-      location_address: input.locationAddress || null,
-    })
+    .insert(insertPayload)
     .select()
     .single();
 
   if (error) {
+    // Retry without the new column if migration is not applied yet.
+    if (
+      clientMessageId &&
+      /client_message_id|schema cache|does not exist|42703/i.test(error.message)
+    ) {
+      delete insertPayload.client_message_id;
+      const retry = await supabase
+        .from("messages")
+        .insert(insertPayload)
+        .select()
+        .single();
+      if (retry.error) {
+        logMessageEvent(
+          "db_insert_failed",
+          {
+            direction: "in",
+            conversationId: input.conversationId,
+            organizationId: input.organizationId,
+            error: retry.error.message,
+          },
+          "error",
+        );
+        throw retry.error;
+      }
+      await bumpConversationOnInbound(supabase, {
+        organizationId: input.organizationId,
+        conversationId: input.conversationId,
+        preview: input.content,
+        at: now,
+      });
+      logMessageEvent("db_insert", {
+        direction: "in",
+        conversationId: input.conversationId,
+        messageId: retry.data.id,
+        senderType,
+        mediaType: input.mediaType ?? null,
+        preview: previewMessage(input.content),
+        clientMessageId,
+        idempotentColumn: false,
+      });
+      return retry.data;
+    }
+
     logMessageEvent(
       "db_insert_failed",
       {
@@ -177,6 +288,7 @@ export const persistInboundMessage = async (
         conversationId: input.conversationId,
         organizationId: input.organizationId,
         error: error.message,
+        clientMessageId,
       },
       "error",
     );
@@ -190,25 +302,15 @@ export const persistInboundMessage = async (
     senderType,
     mediaType: input.mediaType ?? null,
     preview: previewMessage(input.content),
+    clientMessageId,
   });
 
-  const { data: conversation } = await supabase
-    .from("conversations")
-    .select("unread")
-    .eq("id", input.conversationId)
-    .maybeSingle();
-
-  await supabase
-    .from("conversations")
-    .update({
-      preview: input.content.slice(0, 180),
-      updated_at: now,
-      last_message_at: now,
-      unread: Number(conversation?.unread || 0) + 1,
-      status: "abierto",
-    })
-    .eq("id", input.conversationId)
-    .eq("organization_id", input.organizationId);
+  await bumpConversationOnInbound(supabase, {
+    organizationId: input.organizationId,
+    conversationId: input.conversationId,
+    preview: input.content,
+    at: now,
+  });
 
   return saved;
 };

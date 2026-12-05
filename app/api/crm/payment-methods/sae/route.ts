@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getOrganizationSaeConfig } from "../../_lib/sae-api";
 import {
   importSelectedSaeAccounts,
-  listOrganizationSaeAccounts,
+  listOrganizationSaeAccountsInScope,
   updateOrganizationSaeAccountUse,
 } from "../../_lib/sae-accounts";
 import {
@@ -136,9 +136,11 @@ export const POST = async (request: NextRequest) => {
       scope.readOrganizationIds,
     );
     return NextResponse.json({
-      accounts: await listOrganizationSaeAccounts(supabase, context.organizationId, {
-        activeOnly: true,
-      }),
+      accounts: await listOrganizationSaeAccountsInScope(
+        supabase,
+        scope.readOrganizationIds,
+        { activeOnly: true },
+      ),
     });
   } catch (error) {
     return handleError(error);
@@ -149,14 +151,20 @@ export const PATCH = async (request: NextRequest) => {
   try {
     const context = await requireAdmin(request);
     const body = patchSchema.parse(await request.json());
-    const account = await updateOrganizationSaeAccountUse(getSupabaseAdmin(), context.organizationId, {
-      idCuba: body.id_cuba,
-      appMethod: body.app_method,
-      phone: body.phone,
-      document: body.document,
-      holderName: body.holder_name,
-      notes: body.notes,
-    });
+    const supabase = getSupabaseAdmin();
+    const scope = await resolveOrganizationScope(supabase, context.organizationId);
+    const account = await updateOrganizationSaeAccountUse(
+      supabase,
+      scope.readOrganizationIds,
+      {
+        idCuba: body.id_cuba,
+        appMethod: body.app_method,
+        phone: body.phone,
+        document: body.document,
+        holderName: body.holder_name,
+        notes: body.notes,
+      },
+    );
     return NextResponse.json({ account });
   } catch (error) {
     return handleError(error);

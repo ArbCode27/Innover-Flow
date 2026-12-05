@@ -3,8 +3,8 @@ import type { AgentHistoryMessage } from "./context-builder";
 
 const LOG_PREFIX = "[AI_AGENT]";
 
-export const TEXT_DEBOUNCE_MS = 4500;
-export const MEDIA_DEBOUNCE_MS = 7000;
+export const TEXT_DEBOUNCE_MS = 2500;
+export const MEDIA_DEBOUNCE_MS = 5000;
 export const LOCK_TTL_MS = 90 * 1000;
 export const FORCE_RUN_LOCK_RETRIES = 15;
 export const FORCE_RUN_LOCK_WAIT_MS = 1000;

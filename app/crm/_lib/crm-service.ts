@@ -392,6 +392,17 @@ export const crmService = {
     return payload.data as Client | null;
   },
 
+  async getConversationById(conversationId: number, organizationId: string) {
+    void organizationId;
+    const response = await fetch(
+      `/api/crm/data?resource=conversation&conversationId=${conversationId}`,
+      { cache: "no-store" },
+    );
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "No se pudo cargar");
+    return payload.data as Conversation | null;
+  },
+
   async createTicket(input: CreateTicketInput, organizationId: string) {
     void organizationId;
     return mutateCrmData<Ticket>({ action: "createTicket", ...input });

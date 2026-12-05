@@ -89,14 +89,14 @@ export const uniqueReceptorBanks = (
 
 const queryOrganizationSaeAccounts = (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationIds: string[],
   columns: string,
   options?: { activeOnly?: boolean },
 ) => {
   let query = supabase
     .from("organization_sae_accounts")
     .select(columns)
-    .eq("organization_id", organizationId)
+    .in("organization_id", organizationIds)
     .order("sort_order", { ascending: true });
 
   if (options?.activeOnly) {
@@ -106,14 +106,23 @@ const queryOrganizationSaeAccounts = (
   return query;
 };
 
-export const listOrganizationSaeAccounts = async (
+const mapAccountRows = (data: unknown): OrganizationSaeAccount[] =>
+  ((data || []) as unknown as Record<string, unknown>[])
+    .map((row) => mapRow(row))
+    .filter((row): row is OrganizationSaeAccount => Boolean(row));
+
+/** Lista cuentas SAE de una o varias organizaciones (p. ej. padre + franquicias). */
+export const listOrganizationSaeAccountsInScope = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationIds: readonly string[],
   options?: { activeOnly?: boolean },
 ): Promise<OrganizationSaeAccount[]> => {
+  const ids = [...new Set(organizationIds.map((id) => id.trim()).filter(Boolean))];
+  if (!ids.length) return [];
+
   let { data, error } = await queryOrganizationSaeAccounts(
     supabase,
-    organizationId,
+    ids,
     ACCOUNT_COLUMNS,
     options,
   );
@@ -121,7 +130,7 @@ export const listOrganizationSaeAccounts = async (
   if (error && isMissingPaymentUseColumn(error)) {
     ({ data, error } = await queryOrganizationSaeAccounts(
       supabase,
-      organizationId,
+      ids,
       LEGACY_ACCOUNT_COLUMNS,
       options,
     ));
@@ -132,10 +141,15 @@ export const listOrganizationSaeAccounts = async (
     throw error;
   }
 
-  return ((data || []) as unknown as Record<string, unknown>[])
-    .map((row) => mapRow(row))
-    .filter((row): row is OrganizationSaeAccount => Boolean(row));
+  return mapAccountRows(data);
 };
+
+export const listOrganizationSaeAccounts = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  options?: { activeOnly?: boolean },
+): Promise<OrganizationSaeAccount[]> =>
+  listOrganizationSaeAccountsInScope(supabase, [organizationId], options);
 
 export type SaeAccountPaymentUpdate = {
   idCuba: string;
@@ -148,10 +162,16 @@ export type SaeAccountPaymentUpdate = {
 
 export const updateOrganizationSaeAccountUse = async (
   supabase: SupabaseClient,
-  organizationId: string,
+  organizationIdOrIds: string | readonly string[],
   input: SaeAccountPaymentUpdate,
 ): Promise<OrganizationSaeAccount> => {
-  const accounts = await listOrganizationSaeAccounts(supabase, organizationId);
+  const organizationIds = Array.isArray(organizationIdOrIds)
+    ? organizationIdOrIds
+    : [organizationIdOrIds];
+  const accounts = await listOrganizationSaeAccountsInScope(
+    supabase,
+    organizationIds,
+  );
   const current = accounts.find((account) => account.id_cuba === input.idCuba);
   if (!current) {
     throw Object.assign(new Error("Esa cuenta de SAE no está importada"), {
@@ -192,10 +212,11 @@ export const updateOrganizationSaeAccountUse = async (
           updated_at: now,
         };
 
+  // Actualiza en la org real de la fila (puede ser una franquicia).
   const { data, error } = await supabase
     .from("organization_sae_accounts")
     .update(patch)
-    .eq("organization_id", organizationId)
+    .eq("organization_id", current.organization_id)
     .eq("id_cuba", input.idCuba)
     .select(ACCOUNT_COLUMNS)
     .maybeSingle();

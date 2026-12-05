@@ -20,8 +20,8 @@ import { persistOutboundMessage } from "@/app/api/crm/_lib/channel-messages";
 
 const LOG_PREFIX = "[AI_AGENT]";
 /** Soft holds allowed in the window before hard human handoff. */
-const SOFT_FAIL_LIMIT = 2;
-const SOFT_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const SOFT_FAIL_LIMIT = 4;
+const SOFT_FAIL_WINDOW_MS = 20 * 60 * 1000;
 const ACK_WINDOW_MS = 45 * 1000;
 
 const readMetadata = (value: unknown): Record<string, unknown> | null => {

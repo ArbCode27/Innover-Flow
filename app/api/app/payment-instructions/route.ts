@@ -43,17 +43,16 @@ export const GET = async (request: NextRequest) => {
       );
     }
 
-    let methods;
+    // Si falta la tabla manual, seguimos con SAE: no cortar el merge entero.
+    let methods: Awaited<ReturnType<typeof listEnabledPaymentMethodsForApp>> =
+      [];
     try {
       methods = await listEnabledPaymentMethodsForApp(
         supabase,
         session.organizationId,
       );
     } catch (error) {
-      if (isMissingTableError(error)) {
-        return NextResponse.json({ methods: [] }, { headers: CACHE_HEADERS });
-      }
-      throw error;
+      if (!isMissingTableError(error)) throw error;
     }
 
     const saeMethods = (

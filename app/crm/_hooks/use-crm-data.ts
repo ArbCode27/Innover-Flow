@@ -146,6 +146,8 @@ export const useCrmData = (agent: Agent | null) => {
 
   const [realtimeReady, setRealtimeReady] = useState(false);
   const messagesRealtimeOkRef = useRef(false);
+  const conversationsRealtimeOkRef = useRef(false);
+  const lastInboundToastAtRef = useRef(0);
 
   useEffect(() => {
     if (!agent) {
@@ -227,6 +229,53 @@ export const useCrmData = (agent: Agent | null) => {
     [agent, applyClientRealtimeRow],
   );
 
+  const ensureConversationInMemory = useCallback(
+    async (conversationId: number) => {
+      if (!conversationId || !agent) return;
+      if (
+        conversationsRef.current.some(
+          (conversation) => conversation.id === conversationId,
+        )
+      ) {
+        return;
+      }
+
+      try {
+        const conversation = await crmService.getConversationById(
+          conversationId,
+          agent.organization_id,
+        );
+        if (!conversation) return;
+
+        setData((current) => {
+          if (
+            current.conversations.some((item) => item.id === conversation.id)
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            conversations: sortConversationsForInbox([
+              conversation,
+              ...current.conversations,
+            ]),
+          };
+        });
+
+        const clientId = Number(conversation.client_id || 0);
+        if (clientId) {
+          void ensureClientInMemory(clientId);
+        }
+      } catch (error) {
+        console.warn("[CRM_REALTIME] ensure_conversation_failed", {
+          conversationId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+    [agent, ensureClientInMemory],
+  );
+
   // ── REALTIME: mensajes nuevos y estados ──────────────────────────
   useEffect(() => {
     if (!agent || !realtimeReady) return;
@@ -241,8 +290,7 @@ export const useCrmData = (agent: Agent | null) => {
       const appliedToInbox =
         !isOpenConversation &&
         incoming.type === "in" &&
-        incrementUnread &&
-        conversationInList;
+        incrementUnread;
 
       logMessageEvent("crm_realtime_message", {
         event: incrementUnread ? "INSERT" : "UPDATE",
@@ -256,6 +304,18 @@ export const useCrmData = (agent: Agent | null) => {
         appliedToTranscript,
         appliedToInbox,
       });
+
+      if (
+        incrementUnread &&
+        incoming.type === "in" &&
+        !isOpenConversation &&
+        Date.now() - lastInboundToastAtRef.current > 2_500
+      ) {
+        lastInboundToastAtRef.current = Date.now();
+        toast.message("Nuevo mensaje del cliente", {
+          description: previewMessage(incoming.content) || "Mensaje entrante",
+        });
+      }
 
       if (isOpenConversation) {
         setMessages((current) => {
@@ -272,14 +332,21 @@ export const useCrmData = (agent: Agent | null) => {
 
       if (incoming.type !== "in" || !incrementUnread) return;
 
+      if (!conversationInList) {
+        void ensureConversationInMemory(incoming.conversation_id);
+        return;
+      }
+
       setData((current) => ({
         ...current,
-        conversations: current.conversations.map((conversation) =>
-          conversation.id === incoming.conversation_id
-            ? applyInboundMessageToConversation(conversation, incoming, {
-                incrementUnread: true,
-              })
-            : conversation,
+        conversations: sortConversationsForInbox(
+          current.conversations.map((conversation) =>
+            conversation.id === incoming.conversation_id
+              ? applyInboundMessageToConversation(conversation, incoming, {
+                  incrementUnread: true,
+                })
+              : conversation,
+          ),
         ),
       }));
     };
@@ -323,7 +390,7 @@ export const useCrmData = (agent: Agent | null) => {
       messagesRealtimeOkRef.current = false;
       supabase.removeChannel(channel);
     };
-  }, [agent, realtimeReady]);
+  }, [agent, realtimeReady, ensureConversationInMemory]);
 
   // ── REALTIME: conversaciones ───────────────────────────
   useEffect(() => {
@@ -365,12 +432,20 @@ export const useCrmData = (agent: Agent | null) => {
             wasInList: Boolean(previous),
           });
 
-          setData((current) => ({
-            ...current,
-            conversations: current.conversations.map((conv) =>
-              conv.id === updated.id ? { ...conv, ...updated } : conv,
-            ),
-          }));
+          setData((current) => {
+            const exists = current.conversations.some(
+              (conv) => conv.id === updated.id,
+            );
+            const nextConversations = exists
+              ? current.conversations.map((conv) =>
+                  conv.id === updated.id ? { ...conv, ...updated } : conv,
+                )
+              : [updated, ...current.conversations];
+            return {
+              ...current,
+              conversations: sortConversationsForInbox(nextConversations),
+            };
+          });
 
           const nextClientId = Number(updated.client_id || 0);
           const prevClientId = Number(previous?.client_id || 0);
@@ -406,6 +481,7 @@ export const useCrmData = (agent: Agent | null) => {
         },
       )
       .subscribe((status, err) => {
+        conversationsRealtimeOkRef.current = status === "SUBSCRIBED";
         logMessageEvent(
           "crm_realtime_status",
           {
@@ -418,6 +494,7 @@ export const useCrmData = (agent: Agent | null) => {
       });
 
     return () => {
+      conversationsRealtimeOkRef.current = false;
       supabase.removeChannel(channel);
     };
   }, [agent, realtimeReady, ensureClientInMemory]);
@@ -503,10 +580,26 @@ export const useCrmData = (agent: Agent | null) => {
   useEffect(() => {
     if (!agent) return;
     const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      // Fast inbox refresh when either realtime channel is degraded.
+      if (
+        messagesRealtimeOkRef.current &&
+        conversationsRealtimeOkRef.current
+      ) {
+        return;
+      }
+      void loadData({ silent: true });
+    }, 10_000);
+    return () => window.clearInterval(interval);
+  }, [agent, loadData]);
+
+  useEffect(() => {
+    if (!agent) return;
+    const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void loadData({ silent: true });
       }
-    }, 30_000);
+    }, 45_000);
     return () => window.clearInterval(interval);
   }, [agent, loadData]);
 
@@ -524,7 +617,7 @@ export const useCrmData = (agent: Agent | null) => {
       } catch {
         // Keep the current transcript during transient polling failures.
       }
-    }, 5_000);
+    }, 2_000);
     return () => window.clearInterval(interval);
   }, [agent, selectedConversationId]);
 

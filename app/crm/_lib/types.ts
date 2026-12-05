@@ -269,6 +269,7 @@ export interface Message {
   sender_type: MessageSenderType;
   sent_by?: string | null;
   status?: "sent" | "delivered" | "read" | "failed" | null;
+  client_message_id?: string | null;
   created_at: string | null;
 }
 
@@ -289,6 +290,7 @@ export interface MessageSnapshot {
   location_address?: string | null;
   wa_message_id?: string | null;
   status?: "sent" | "delivered" | "read" | "failed" | null;
+  client_message_id?: string | null;
   created_at: string | null;
 }
 
@@ -312,6 +314,7 @@ export interface HistoryMessage {
   location_address?: string | null;
   wa_message_id?: string | null;
   status?: "sent" | "delivered" | "read" | "failed" | null;
+  client_message_id?: string | null;
   created_at: string;
   archived_at?: string | null;
 }
