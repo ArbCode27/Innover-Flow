@@ -207,12 +207,46 @@ export const GET = async (request: NextRequest) => {
       ) {
         return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
       }
+      const afterId = Number(request.nextUrl.searchParams.get("afterId") || 0);
+      const rawLimit = Number(request.nextUrl.searchParams.get("limit") || 80);
+      const limit =
+        Number.isInteger(rawLimit) && rawLimit > 0
+          ? Math.min(rawLimit, 200)
+          : 80;
+
+      if (Number.isInteger(afterId) && afterId > 0) {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .in("organization_id", readOrganizationIds)
+          .eq("conversation_id", conversationId)
+          .gt("id", afterId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (error) throw error;
+        return NextResponse.json({ data: data || [] });
+      }
+
       const { data, error } = await supabase
         .from("messages")
         .select("*")
         .in("organization_id", readOrganizationIds)
         .eq("conversation_id", conversationId)
-        .order("created_at");
+        .order("id", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return NextResponse.json({ data: [...(data || [])].reverse() });
+    }
+
+    if (resource === "inbox") {
+      const { data, error } = await supabase
+        .from("conversations")
+        .select(
+          "id, organization_id, client_id, technician_id, channel, status, human_mode, unread, preview, label_ids, agent_id, agent_control, customer_phone, last_message_at, updated_at, created_at",
+        )
+        .in("organization_id", readOrganizationIds)
+        .order("updated_at", { ascending: false })
+        .limit(300);
       if (error) throw error;
       return NextResponse.json({ data: data || [] });
     }

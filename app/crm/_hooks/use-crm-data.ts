@@ -131,6 +131,7 @@ export const useCrmData = (agent: Agent | null) => {
   const selectedConversationIdRef = useRef<number | null>(null);
   const conversationsRef = useRef<Conversation[]>([]);
   const clientsRef = useRef<Client[]>([]);
+  const messagesRef = useRef<Message[]>([]);
 
   useEffect(() => {
     selectedConversationIdRef.current = selectedConversationId;
@@ -143,6 +144,10 @@ export const useCrmData = (agent: Agent | null) => {
   useEffect(() => {
     clientsRef.current = data.clients;
   }, [data.clients]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const [realtimeReady, setRealtimeReady] = useState(false);
   const messagesRealtimeOkRef = useRef(false);
@@ -579,19 +584,24 @@ export const useCrmData = (agent: Agent | null) => {
 
   useEffect(() => {
     if (!agent) return;
-    const interval = window.setInterval(() => {
+    const interval = window.setInterval(async () => {
       if (document.visibilityState !== "visible") return;
-      // Fast inbox refresh when either realtime channel is degraded.
+      // Fast lean inbox when either realtime channel is degraded.
       if (
         messagesRealtimeOkRef.current &&
         conversationsRealtimeOkRef.current
       ) {
         return;
       }
-      void loadData({ silent: true });
-    }, 10_000);
+      try {
+        const inbox = await crmService.loadInbox();
+        setData((current) => ({ ...current, conversations: inbox }));
+      } catch {
+        // Keep current inbox on transient failures.
+      }
+    }, 15_000);
     return () => window.clearInterval(interval);
-  }, [agent, loadData]);
+  }, [agent]);
 
   useEffect(() => {
     if (!agent) return;
@@ -599,7 +609,7 @@ export const useCrmData = (agent: Agent | null) => {
       if (document.visibilityState === "visible") {
         void loadData({ silent: true });
       }
-    }, 45_000);
+    }, 120_000);
     return () => window.clearInterval(interval);
   }, [agent, loadData]);
 
@@ -609,15 +619,39 @@ export const useCrmData = (agent: Agent | null) => {
       if (document.visibilityState !== "visible") return;
       if (messagesRealtimeOkRef.current) return;
       try {
+        const openMessages = messagesRef.current;
+        const lastId =
+          openMessages.length > 0
+            ? Number(openMessages[openMessages.length - 1]?.id || 0)
+            : 0;
+        if (lastId > 0) {
+          const delta = await crmService.loadMessages(
+            selectedConversationId,
+            agent.organization_id,
+            { afterId: lastId, limit: 100 },
+          );
+          if (delta.length) {
+            setMessages((current) => {
+              const seen = new Set(current.map((item) => item.id));
+              const merged = [...current];
+              for (const item of delta) {
+                if (!seen.has(item.id)) merged.push(item);
+              }
+              return merged;
+            });
+          }
+          return;
+        }
         const latestMessages = await crmService.loadMessages(
           selectedConversationId,
           agent.organization_id,
+          { limit: 80 },
         );
         setMessages(latestMessages);
       } catch {
         // Keep the current transcript during transient polling failures.
       }
-    }, 2_000);
+    }, 5_000);
     return () => window.clearInterval(interval);
   }, [agent, selectedConversationId]);
 

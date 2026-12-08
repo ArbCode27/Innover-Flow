@@ -203,7 +203,9 @@ export const maybeRefreshAppClientBilling = async (input: {
     return { client: input.client, billingStale: false };
   }
 
-  if (!input.force && hasSnapshot) {
+  // Default app path: never block on Wispro/SAE. Serve local snapshot (or empty)
+  // and refresh in background. Explicit force=true keeps a short sync refresh.
+  if (!input.force) {
     triggerBackgroundBillingRefresh({
       supabase: input.supabase,
       clientId: Number(input.client.id),
@@ -215,7 +217,7 @@ export const maybeRefreshAppClientBilling = async (input: {
       saeAbonadoId: saeAbonadoId || null,
     });
 
-    return { client: input.client, billingStale: true };
+    return { client: input.client, billingStale: !hasSnapshot || !isFresh };
   }
 
   const refresh =
@@ -227,7 +229,7 @@ export const maybeRefreshAppClientBilling = async (input: {
             wisproId,
             envoicing: input.client.envoicing,
             clientName: input.client.name,
-            force: Boolean(input.force),
+            force: true,
             timeoutMs: 5_000,
           }),
         )
@@ -237,7 +239,7 @@ export const maybeRefreshAppClientBilling = async (input: {
           organizationId: input.organizationId,
           saeAbonadoId,
           envoicing: input.client.envoicing,
-          force: Boolean(input.force),
+          force: true,
           timeoutMs: 5_000,
         });
 
@@ -248,7 +250,7 @@ export const maybeRefreshAppClientBilling = async (input: {
       refresh.reason === "persist_failed");
 
   if (!refresh.refreshed) {
-    return { client: input.client, billingStale };
+    return { client: input.client, billingStale: billingStale || !hasSnapshot };
   }
 
   const reloaded = await loadAppClient(input.supabase, {
@@ -256,7 +258,7 @@ export const maybeRefreshAppClientBilling = async (input: {
     organizationId: input.organizationId,
   });
 
-  return { client: reloaded, billingStale };
+  return { client: reloaded, billingStale: false };
 };
 
 export const buildAppBillingPayload = async (input: {

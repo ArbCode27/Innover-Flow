@@ -17,6 +17,7 @@ import {
   fieldTicketPriorityLabel,
   fieldTicketStatusLabel,
   mapFieldTicketRow,
+  toClientAppHomeTicket,
   type FieldTicket,
   type FieldTicketStatus,
   type Technician,
@@ -357,41 +358,72 @@ export const resolveTechnicianAssignment = async (
   };
 };
 
-export const toClientAppTicket = (ticket: FieldTicket) => ({
-  id: ticket.id,
-  public_id: ticket.publicId,
-  status: ticket.status,
-  status_label: fieldTicketStatusLabel(ticket.status),
-  priority: ticket.priority,
-  priority_label: fieldTicketPriorityLabel(ticket.priority),
-  kind: ticket.kind,
-  kind_label: fieldTicketKindLabel(ticket.kind),
-  title: ticket.title,
-  cause: ticket.cause,
-  description: ticket.description,
-  technician: ticket.employeeName
-    ? {
-        name: ticket.employeeName,
-        phone: ticket.employeePhone,
-      }
-    : null,
-  maps_url: ticket.mapsUrl,
-  latitude: ticket.latitude,
-  longitude: ticket.longitude,
-  address: ticket.addressText,
-  window_start: ticket.windowStart,
-  window_end: ticket.windowEnd,
-  closed_at: ticket.closedAt,
-  resolution: ticket.resolutionObservation,
-  created_at: ticket.createdAt,
-  updated_at: ticket.updatedAt,
-});
+export const toClientAppTicket = (ticket: FieldTicket) => {
+  const home = toClientAppHomeTicket(ticket);
+  return {
+    id: ticket.id,
+    public_id: ticket.publicId,
+    status: ticket.status,
+    status_label: home.status_label,
+    priority: ticket.priority,
+    priority_label: fieldTicketPriorityLabel(ticket.priority),
+    kind: ticket.kind,
+    kind_label: fieldTicketKindLabel(ticket.kind),
+    title: ticket.title,
+    cause: ticket.cause,
+    description: ticket.description,
+    technician: ticket.employeeName
+      ? {
+          name: ticket.employeeName,
+          phone: ticket.employeePhone,
+        }
+      : null,
+    maps_url: ticket.mapsUrl,
+    latitude: ticket.latitude,
+    longitude: ticket.longitude,
+    address: ticket.addressText,
+    window_start: ticket.windowStart,
+    window_end: ticket.windowEnd,
+    window_label: home.window_label,
+    closed_at: ticket.closedAt,
+    resolution: ticket.resolutionObservation,
+    created_at: ticket.createdAt,
+    updated_at: ticket.updatedAt,
+    stage: home.stage,
+    stage_label: home.stage_label,
+    stage_index: home.stage_index,
+    stage_total: home.stage_total,
+    stages: home.stages,
+    technician_name: home.technician_name,
+    cta_label: home.cta_label,
+  };
+};
+
+export { toClientAppHomeTicket };
 
 export const listFieldTicketsForClient = async (
   supabase: SupabaseClient,
   organizationId: string,
-  input: { clientId: number; phone?: string | null },
+  input: {
+    clientId: number;
+    phone?: string | null;
+    /** Skip expensive phone fallback when a fast path is enough. */
+    includePhoneFallback?: boolean;
+  },
 ) => {
+  // Hot path: tickets linked directly to the CRM client.
+  const { data: byClient, error: byClientError } = await supabase
+    .from("field_tickets")
+    .select(LIST_COLUMNS)
+    .eq("organization_id", organizationId)
+    .eq("crm_client_id", input.clientId)
+    .order("created_at", { ascending: false });
+  if (byClientError) throw byClientError;
+
+  const byId = new Map(
+    (byClient || []).map((row) => [String(row.id), mapFieldTicket(row)]),
+  );
+
   const { data: conversations, error: conversationError } = await supabase
     .from("conversations")
     .select("id")
@@ -403,31 +435,31 @@ export const listFieldTicketsForClient = async (
     .map((row) => Number(row.id))
     .filter((id) => Number.isFinite(id) && id > 0);
 
-  const filters = [`crm_client_id.eq.${input.clientId}`];
   if (conversationIds.length) {
-    filters.push(`conversation_id.in.(${conversationIds.join(",")})`);
+    const { data: byConversation, error } = await supabase
+      .from("field_tickets")
+      .select(LIST_COLUMNS)
+      .eq("organization_id", organizationId)
+      .in("conversation_id", conversationIds)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    for (const row of byConversation || []) {
+      const ticket = mapFieldTicket(row);
+      if (!byId.has(ticket.id)) byId.set(ticket.id, ticket);
+    }
   }
 
-  const { data, error } = await supabase
-    .from("field_tickets")
-    .select(LIST_COLUMNS)
-    .eq("organization_id", organizationId)
-    .or(filters.join(","))
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-
-  const byId = new Map(
-    (data || []).map((row) => [String(row.id), mapFieldTicket(row)]),
-  );
-
+  const allowPhoneFallback = input.includePhoneFallback !== false;
   const phoneDigits = last10Digits(input.phone);
-  if (phoneDigits.length >= 7) {
+  // Phone ILIKE is expensive; only use it when we still have no tickets.
+  if (allowPhoneFallback && byId.size === 0 && phoneDigits.length >= 7) {
     const { data: byPhone, error: phoneError } = await supabase
       .from("field_tickets")
       .select(LIST_COLUMNS)
       .eq("organization_id", organizationId)
       .ilike("client_phone", `%${phoneDigits}%`)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(20);
     if (phoneError) throw phoneError;
     for (const row of byPhone || []) {
       const ticket = mapFieldTicket(row);
@@ -442,6 +474,23 @@ export const listFieldTicketsForClient = async (
 
   return [...byId.values()].sort(
     (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
+  );
+};
+
+/** Newest open/scheduled ticket for the customer home card. */
+export const getActiveFieldTicketForClient = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  input: { clientId: number; phone?: string | null },
+) => {
+  const tickets = await listFieldTicketsForClient(supabase, organizationId, {
+    ...input,
+    includePhoneFallback: true,
+  });
+  return (
+    tickets.find(
+      (ticket) => ticket.status === "open" || ticket.status === "scheduled",
+    ) || null
   );
 };
 

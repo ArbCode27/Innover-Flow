@@ -20,6 +20,7 @@ import {
   toAppErrorResponse,
 } from "../../_lib/app-errors";
 import { loadAppTechnician } from "../../_lib/load-app-technician";
+import { loadConversationMessages } from "../../_lib/load-conversation-messages";
 import { buildAppRealtimePayload } from "../../_lib/realtime-payload";
 
 const textSchema = z.object({
@@ -46,19 +47,11 @@ export const GET = async (request: NextRequest) => {
     );
 
     const afterId = Number(request.nextUrl.searchParams.get("after_id") || 0);
-    let query = supabase
-      .from("messages")
-      .select("*")
-      .eq("organization_id", session.organizationId)
-      .eq("conversation_id", conversation.id)
-      .neq("type", "note")
-      .order("created_at", { ascending: true })
-      .limit(200);
-    if (Number.isInteger(afterId) && afterId > 0) {
-      query = query.gt("id", afterId);
-    }
-    const { data: messages, error } = await query;
-    if (error) throw error;
+    const messages = await loadConversationMessages(supabase, {
+      organizationId: session.organizationId,
+      conversationId: Number(conversation.id),
+      afterId: Number.isInteger(afterId) ? afterId : 0,
+    });
 
     const realtime = await buildAppRealtimePayload({
       technicianId: technician.id,
@@ -73,7 +66,7 @@ export const GET = async (request: NextRequest) => {
         human_mode: conversation.human_mode,
         channel: "technician_app",
       },
-      messages: messages || [],
+      messages,
       realtime,
     });
   } catch (error) {

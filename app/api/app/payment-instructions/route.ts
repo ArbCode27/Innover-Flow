@@ -18,7 +18,6 @@ import {
   isMissingTableError,
   toAppErrorResponse,
 } from "../_lib/app-errors";
-import { loadAppClient } from "../_lib/load-app-client";
 
 const CACHE_HEADERS = {
   "Cache-Control": "private, s-maxage=300, stale-while-revalidate=600",
@@ -29,10 +28,7 @@ export const GET = async (request: NextRequest) => {
     const session = await getAppCustomerAuthContext(request);
     const supabase = getSupabaseAdmin();
 
-    await loadAppClient(supabase, {
-      clientId: session.clientId,
-      organizationId: session.organizationId,
-    });
+    // Auth session already scopes the org; skip client row load on this read path.
 
     const methodParam = request.nextUrl.searchParams.get("method")?.trim() || "";
     if (methodParam && !isPaymentMethodKey(methodParam)) {

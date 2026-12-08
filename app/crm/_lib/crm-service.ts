@@ -178,6 +178,18 @@ export const crmService = {
     return payload.data as CrmData;
   },
 
+  /** Lean inbox refresh — conversations only (degraded realtime / soft poll). */
+  async loadInbox(): Promise<Conversation[]> {
+    const response = await fetch("/api/crm/data?resource=inbox", {
+      cache: "no-store",
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload.error || "No se pudo actualizar el inbox");
+    }
+    return (payload.data || []) as Conversation[];
+  },
+
   async updateCrmSettings(
     agentId: number,
     patch: {
@@ -235,12 +247,25 @@ export const crmService = {
     };
   },
 
-  async loadMessages(conversationId: number, organizationId: string) {
+  async loadMessages(
+    conversationId: number,
+    organizationId: string,
+    options?: { afterId?: number; limit?: number },
+  ) {
     void organizationId;
-    const response = await fetch(
-      `/api/crm/data?resource=messages&conversationId=${conversationId}`,
-      { cache: "no-store" },
-    );
+    const params = new URLSearchParams({
+      resource: "messages",
+      conversationId: String(conversationId),
+    });
+    if (options?.afterId && options.afterId > 0) {
+      params.set("afterId", String(options.afterId));
+    }
+    if (options?.limit && options.limit > 0) {
+      params.set("limit", String(options.limit));
+    }
+    const response = await fetch(`/api/crm/data?${params.toString()}`, {
+      cache: "no-store",
+    });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "No se pudo cargar");
     return (payload.data || []) as Message[];

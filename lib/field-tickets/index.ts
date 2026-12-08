@@ -60,3 +60,12 @@ export {
   fieldTicketScheduleTime,
   sortFieldTicketsByPriorityThenSchedule,
 } from "./sort";
+export {
+  FIELD_TICKET_STAGES,
+  FIELD_TICKET_STAGE_LABELS,
+  formatTicketWindowLabel,
+  resolveFieldTicketStage,
+  resolveFieldTicketStageIndex,
+  toClientAppHomeTicket,
+} from "./home-ticket";
+export type { ClientAppHomeTicket, FieldTicketStage } from "./home-ticket";
