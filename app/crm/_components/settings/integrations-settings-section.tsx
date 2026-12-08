@@ -479,7 +479,7 @@ const SaeCard = ({
             <div>
               <CardTitle className="text-base font-semibold">SAE Plus</CardTitle>
               <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
-                Gestión de abonados, consulta de contratos y registro de pagos para conciliar después.
+                Gestión de abonados, consulta de contratos y conciliación de pagos desde la bandeja.
               </p>
             </div>
           </div>

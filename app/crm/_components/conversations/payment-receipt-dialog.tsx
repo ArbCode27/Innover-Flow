@@ -559,7 +559,7 @@ export const PaymentReceiptDialog = ({
                 <span>
                   <span className="block font-medium">Aprobar en el CRM</span>
                   <span className="text-xs text-muted-foreground">
-                    Guarda el pago como aprobado. El registro en {systemLabel} se envía igual.
+                    Guarda el pago como aprobado. En SAE se envía la conciliación (no el reporte).
                   </span>
                 </span>
                 <Switch checked={approveInCrm} onCheckedChange={setApproveInCrm} aria-label="Aprobar en el CRM" />

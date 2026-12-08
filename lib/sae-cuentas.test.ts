@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canConciliateSaePayment,
   matchSaeCuentas,
   parseSaeCuentasBancarias,
   pickSaeContract,
@@ -123,10 +124,43 @@ describe("etapa SAE del pago", () => {
     const snapshot = readSaePaymentSnapshot({
       sae_stage: "pendiente_cuenta",
       sae_id_contrato: "20440",
-      sae_registro_error: "Hay varias cuentas de ese banco en SAE.",
+      sae_conciliado_error: "Hay varias cuentas de ese banco en SAE.",
     });
     assert.equal(snapshot.stage, "pendiente_cuenta");
     assert.equal(snapshot.registroAt, null);
     assert.match(snapshot.error || "", /varias cuentas/);
+  });
+
+  it("marca legado reportado cuando solo hay sae_registro_at", () => {
+    const snapshot = readSaePaymentSnapshot({
+      sae_registro_at: "2026-11-24T12:00:00.000Z",
+      sae_id_contrato: "20440",
+    });
+    assert.equal(snapshot.stage, "registrada");
+    assert.ok(snapshot.registroAt);
+  });
+
+  it("bloquea conciliación de legado y de ya conciliados", () => {
+    assert.equal(canConciliateSaePayment(null), true);
+    assert.equal(
+      canConciliateSaePayment(readSaePaymentSnapshot({ sae_stage: "listo" })),
+      true,
+    );
+    assert.equal(
+      canConciliateSaePayment(
+        readSaePaymentSnapshot({
+          sae_registro_at: "2026-11-24T12:00:00.000Z",
+        }),
+      ),
+      false,
+    );
+    assert.equal(
+      canConciliateSaePayment(
+        readSaePaymentSnapshot({
+          sae_conciliado_at: "2026-11-24T13:00:00.000Z",
+        }),
+      ),
+      false,
+    );
   });
 });

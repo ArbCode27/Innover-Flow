@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   getOrganizationSaeConfig,
-  postSaePagoReporte,
   postSaePagoConciliado,
   SaeApiError,
 } from "@/app/api/crm/_lib/sae-api";
@@ -23,7 +22,8 @@ const paymentSchema = z.object({
   observacion: z.string().trim().max(500).optional().nullable(),
   cambio: z.string().trim().optional().nullable(),
   telefono: z.string().trim().max(30).optional().nullable(),
-  modo: z.enum(["reportes", "conciliados"]).optional(),
+  /** Only conciliados is supported — reportes duplicates and blocks reconciliation. */
+  modo: z.enum(["conciliados"]).optional().default("conciliados"),
 });
 
 export const POST = async (req: NextRequest) => {
@@ -39,27 +39,7 @@ export const POST = async (req: NextRequest) => {
     const context = await getCrmAuthContext(req);
     const config = await getOrganizationSaeConfig(context.organizationId);
 
-    const targetMode = parsed.data.modo || "reportes";
-
-    if (targetMode === "conciliados") {
-      const response = await postSaePagoConciliado(config, {
-        id_contrato: parsed.data.id_contrato,
-        id_cuba: parsed.data.id_cuba,
-        monto: parsed.data.monto,
-        referencia: parsed.data.referencia,
-        fecha: parsed.data.fecha,
-        observacion: parsed.data.observacion,
-        cambio: parsed.data.cambio,
-      });
-
-      return NextResponse.json({
-        success: true,
-        modo: "conciliados",
-        data: response.data,
-      });
-    }
-
-    const response = await postSaePagoReporte(config, {
+    const response = await postSaePagoConciliado(config, {
       id_contrato: parsed.data.id_contrato,
       id_cuba: parsed.data.id_cuba,
       monto: parsed.data.monto,
@@ -67,12 +47,11 @@ export const POST = async (req: NextRequest) => {
       fecha: parsed.data.fecha,
       observacion: parsed.data.observacion,
       cambio: parsed.data.cambio,
-      telefono: parsed.data.telefono,
     });
 
     return NextResponse.json({
       success: true,
-      modo: "reportes",
+      modo: "conciliados",
       data: response.data,
     });
   } catch (error) {
@@ -89,7 +68,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
     const message =
-      error instanceof Error ? error.message : "No se pudo registrar el pago";
+      error instanceof Error ? error.message : "No se pudo conciliar el pago";
     console.error("[SAE_PAYMENT] failed", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }

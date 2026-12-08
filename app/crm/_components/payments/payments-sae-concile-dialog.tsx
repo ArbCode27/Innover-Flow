@@ -132,8 +132,8 @@ export const PaymentsSaeConcileDialog = ({
         <DialogHeader>
           <DialogTitle>Conciliar pago</DialogTitle>
           <DialogDescription>
-            Elige la cuenta receptora. Si el comprobante aún no fue reportado,
-            primero se registra y después se concilia.
+            Elige la cuenta receptora. SAE recibe solo la conciliación (registra
+            y aplica el pago en un solo paso).
           </DialogDescription>
         </DialogHeader>
         {payment ? (

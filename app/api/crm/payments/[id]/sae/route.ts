@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getCrmPaymentById } from "@/app/api/crm/_lib/crm-payments";
+import {
+  approveCrmPaymentManual,
+  getCrmPaymentById,
+} from "@/app/api/crm/_lib/crm-payments";
 import {
   CrmAuthError,
   getCrmAuthContext,
@@ -8,26 +11,17 @@ import {
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import {
   conciliateSaePayment,
-  registerSaePayment,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
 import { SaeApiError } from "@/app/api/crm/_lib/sae-api";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
-const bodySchema = z
-  .object({
-    action: z.enum(["registrar", "conciliar"]),
-    id_cuba: z.string().trim().min(1).max(80).optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (value.action === "conciliar" && !value.id_cuba) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Selecciona la cuenta",
-        path: ["id_cuba"],
-      });
-    }
-  });
+const bodySchema = z.object({
+  action: z.literal("conciliar").default("conciliar"),
+  id_cuba: z.string().trim().min(1).max(80).optional(),
+  /** When true, marks the CRM payment APROBADO after a successful SAE conciliation. */
+  approve: z.boolean().optional().default(true),
+});
 
 const withSnapshot = <T extends { receipt_metadata: Record<string, unknown> }>(
   payment: T,
@@ -65,10 +59,16 @@ export const POST = async (
       return NextResponse.json({ error: "Pago no encontrado" }, { status: 404 });
     }
 
-    const updated =
-      parsed.data.action === "registrar"
-        ? await registerSaePayment(supabase, payment, { force: true })
-        : await conciliateSaePayment(supabase, payment, parsed.data.id_cuba!);
+    let updated = await conciliateSaePayment(
+      supabase,
+      payment,
+      parsed.data.id_cuba,
+    );
+
+    if (parsed.data.approve) {
+      const approved = await approveCrmPaymentManual(supabase, updated);
+      if (approved) updated = approved;
+    }
 
     return NextResponse.json({
       ok: true,
@@ -84,7 +84,9 @@ export const POST = async (
     if (error instanceof SaePaymentSyncError || error instanceof SaeApiError) {
       return NextResponse.json(
         {
+          ok: false,
           error: error.message,
+          code: error instanceof SaePaymentSyncError ? error.code : undefined,
           payment:
             error instanceof SaePaymentSyncError && error.payment
               ? withSnapshot(error.payment)

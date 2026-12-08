@@ -29,6 +29,7 @@ import {
 } from "./payments-filters";
 import { PaymentsEditorDialog, type PaymentEditorValues } from "./payments-editor-dialog";
 import { PaymentsManualDialog } from "./payments-manual-dialog";
+import { PaymentsSaeConcileDialog } from "./payments-sae-concile-dialog";
 import { PaymentsStats } from "./payments-stats";
 import { PaymentsTable } from "./payments-table";
 
@@ -97,6 +98,10 @@ export const PaymentsView = ({
   const [editorMode, setEditorMode] = useState<"create" | "edit">("create");
   const [editingPayment, setEditingPayment] = useState<CrmPayment | null>(null);
   const [manualPayment, setManualPayment] = useState<CrmPayment | null>(null);
+  const [saeConcilePayment, setSaeConcilePayment] = useState<CrmPayment | null>(
+    null,
+  );
+  const [saeConnected, setSaeConnected] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [counts, setCounts] = useState<CrmPaymentStatusCounts>(EMPTY_COUNTS);
   const [total, setTotal] = useState(0);
@@ -156,6 +161,7 @@ export const PaymentsView = ({
           banks?: string[];
           bankStats?: CrmPaymentBankStat[];
           bankSeeds?: string[] | null;
+          sae_connected?: boolean;
         };
 
         if (requestId !== requestSeq.current) return;
@@ -176,6 +182,7 @@ export const PaymentsView = ({
         setBanks(payload.banks || []);
         setBankStats(payload.bankStats || []);
         setBankSeeds(payload.bankSeeds ?? null);
+        setSaeConnected(Boolean(payload.sae_connected));
         setError(null);
         hasLoadedRef.current = true;
       } catch (loadError) {
@@ -344,6 +351,7 @@ export const PaymentsView = ({
       const payload = (await response.json()) as {
         ok?: boolean;
         error?: string;
+        code?: string;
         payment?: CrmPayment;
         approve_kind?: string;
         remaining_amount?: number;
@@ -353,7 +361,22 @@ export const PaymentsView = ({
         assign_skip_reason?: string | null;
       };
 
+      if (
+        !response.ok &&
+        payload.payment &&
+        (payload.code === "pendiente_cuenta" ||
+          payload.code === "pendiente_contrato")
+      ) {
+        reconcilePaymentRow(payload.payment);
+        setSaeConcilePayment(payload.payment);
+        throw new Error(
+          payload.error ||
+            "Completa la conciliación SAE (cuenta o contrato) para aprobar",
+        );
+      }
+
       if (!response.ok || !payload.ok || !payload.payment) {
+        if (payload.payment) reconcilePaymentRow(payload.payment);
         throw new Error(payload.error || "No se pudo actualizar el estado");
       }
 
@@ -608,8 +631,8 @@ export const PaymentsView = ({
             Pagos
           </h2>
           <p className={`text-sm ${CRM_SURFACES.textMuted}`}>
-            Bandeja de comprobantes: entran al registrarlos y se completan con la
-            extracción
+            Bandeja de comprobantes: se guardan en el CRM y la aprobación SAE
+            envía solo la conciliación
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
@@ -707,12 +730,14 @@ export const PaymentsView = ({
               payments={payments}
               updatingId={updatingId}
               canReviewPayments={canReviewPayments}
+              saeConnected={saeConnected}
               onApprove={handleApprove}
               onApproveManual={(paymentId) => {
                 const payment = payments.find((item) => item.id === paymentId) ?? null;
                 setManualPayment(payment);
               }}
               onReject={handleReject}
+              onConcileSae={setSaeConcilePayment}
               onEdit={(payment) => {
                 setEditorMode("edit");
                 setEditingPayment(payment);
@@ -738,6 +763,22 @@ export const PaymentsView = ({
           if (!open) setManualPayment(null);
         }}
         onConfirm={handleConfirmManual}
+      />
+
+      <PaymentsSaeConcileDialog
+        payment={saeConcilePayment}
+        onOpenChange={(open) => {
+          if (!open) setSaeConcilePayment(null);
+        }}
+        onUpdated={(nextPayment) => {
+          reconcilePaymentRow(nextPayment);
+          if (nextPayment.status === "APROBADO" || nextPayment.sae?.conciliadoAt) {
+            applyLocalPaymentUpdate(
+              saeConcilePayment || nextPayment,
+              nextPayment,
+            );
+          }
+        }}
       />
 
       <PaymentsEditorDialog

@@ -15,7 +15,7 @@ import { readBillingConnections } from "@/app/api/crm/_lib/billing-connections";
 import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import { resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import {
-  registerSaePayment,
+  conciliateSaePayment,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
 import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-register";
@@ -268,23 +268,27 @@ export const POST = async (request: NextRequest) => {
       payment = await registerWisproPayment(supabase, payment, credentialOrg, {
         approve: input.approveInCrm,
       });
-    } else {
+    } else if (input.approveInCrm) {
+      // SAE: approve CRM only after a successful /pagos/conciliados call.
       try {
-        payment = await registerSaePayment(supabase, payment, { force: true });
+        payment = await conciliateSaePayment(supabase, payment);
         const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
-        if (!snapshot.registroAt) {
-          saeWarning = snapshot.error || "El pago quedó en el CRM, pero SAE no lo registró.";
+        if (!snapshot.conciliadoAt) {
+          saeWarning =
+            snapshot.error ||
+            "El pago quedó en el CRM, pero SAE no lo concilió.";
+        } else {
+          const approved = await approveCrmPaymentManual(supabase, payment);
+          if (approved) payment = approved;
         }
       } catch (error) {
         saeWarning =
           error instanceof SaePaymentSyncError
             ? error.message
-            : "El pago quedó en el CRM, pero SAE no lo registró.";
-      }
-
-      if (input.approveInCrm) {
-        const approved = await approveCrmPaymentManual(supabase, payment);
-        if (approved) payment = approved;
+            : "El pago quedó en el CRM, pero SAE no lo concilió.";
+        if (error instanceof SaePaymentSyncError && error.payment) {
+          payment = error.payment;
+        }
       }
     }
 

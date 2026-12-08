@@ -5,8 +5,10 @@ export interface SaeCuentaBancaria {
 }
 
 export const SAE_PAYMENT_STAGES = [
+  "listo",
   "pendiente_contrato",
   "pendiente_cuenta",
+  /** @deprecated Legacy `/pagos/reportes` only — cannot be re-sent via conciliados. */
   "registrada",
   "conciliada",
   "error",
@@ -15,11 +17,12 @@ export const SAE_PAYMENT_STAGES = [
 export type SaePaymentStage = (typeof SAE_PAYMENT_STAGES)[number];
 
 export const SAE_STAGE_LABELS: Record<SaePaymentStage, string> = {
+  listo: "Pendiente conciliar",
   pendiente_contrato: "Pendiente contrato",
   pendiente_cuenta: "Pendiente cuenta",
-  registrada: "Registrado",
+  registrada: "Reportado (legado)",
   conciliada: "Conciliado",
-  error: "Error",
+  error: "Error SAE",
 };
 
 export interface SaePaymentSnapshot {
@@ -192,7 +195,10 @@ export const readSaePaymentSnapshot = (
   const stored = asText(meta.sae_stage);
   let stage: SaePaymentStage | null = isSaeStage(stored) ? stored : null;
   if (conciliadoAt) stage = "conciliada";
-  else if (registroAt) stage = "registrada";
+  else if (registroAt && stage !== "error" && stage !== "pendiente_cuenta") {
+    // Legacy reportes write — keep visible even if stage was cleared.
+    stage = stage === "registrada" ? "registrada" : stage || "registrada";
+  }
 
   const error =
     stage === "conciliada"
@@ -210,4 +216,14 @@ export const readSaePaymentSnapshot = (
     conciliadoAt,
     error,
   };
+};
+
+/** True when the desk can still push `/pagos/conciliados` for this payment. */
+export const canConciliateSaePayment = (
+  snapshot: SaePaymentSnapshot | null | undefined,
+) => {
+  if (!snapshot) return true;
+  if (snapshot.conciliadoAt || snapshot.stage === "conciliada") return false;
+  if (snapshot.registroAt || snapshot.stage === "registrada") return false;
+  return true;
 };

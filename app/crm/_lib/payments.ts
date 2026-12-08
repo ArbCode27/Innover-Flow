@@ -1,4 +1,8 @@
-import type { SaePaymentSnapshot } from "@/lib/sae-cuentas";
+import {
+  SAE_STAGE_LABELS,
+  type SaePaymentSnapshot,
+  type SaePaymentStage,
+} from "@/lib/sae-cuentas";
 
 export const CRM_PAYMENT_STATUSES = [
   "RECIBIDO",
@@ -61,7 +65,7 @@ export type CrmPayment = {
   /** Most recent pending Wispro invoice date (YYYY-MM-DD), when available. */
   latest_invoice_date?: string | null;
   approved_at?: string | null;
-  /** Etapa SAE del mismo comprobante: registro y luego conciliación. */
+  /** Etapa SAE: el CRM guarda el comprobante; la conciliación se envía desde la bandeja. */
   sae?: SaePaymentSnapshot | null;
   created_at: string;
   updated_at: string;
@@ -145,6 +149,23 @@ export const isPaymentReadyForApproval = (payment: {
 
 export const canApprovePaymentManually = (payment: { amount: number | null }) =>
   Number(payment.amount) > 0;
+
+export const formatSaeStageLabel = (
+  stage: SaePaymentStage | string | null | undefined,
+) => {
+  if (!stage) return null;
+  if (stage in SAE_STAGE_LABELS) {
+    return SAE_STAGE_LABELS[stage as SaePaymentStage];
+  }
+  return String(stage);
+};
+
+export const needsSaeAccountSelection = (payment: {
+  sae?: SaePaymentSnapshot | null;
+}) =>
+  payment.sae?.stage === "pendiente_cuenta" ||
+  Boolean(payment.sae?.error && /cuenta/i.test(payment.sae.error));
+
 
 export const formatPlanPriceLabel = (amount: number | null | undefined) => {
   const value = Number(amount);

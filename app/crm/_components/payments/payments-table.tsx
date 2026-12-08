@@ -17,24 +17,35 @@ import {
   formatPaymentDateTime,
   formatPaymentField,
   formatPlanPriceLabel,
+  formatSaeStageLabel,
   getPaymentAmountDelta,
   isPaymentReadyForApproval,
+  needsSaeAccountSelection,
   PAYMENT_PENDING_LABEL,
   type CrmPayment,
 } from "../../_lib/payments";
 import { StatusBadge } from "../shared/status-badge";
 import { EmptyState } from "../shared/empty-state";
-import { CheckCircle2, MessageCircle, Pencil, Wallet, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Landmark,
+  MessageCircle,
+  Pencil,
+  Wallet,
+  XCircle,
+} from "lucide-react";
 import { CrmButton } from "../shared/crm-button";
 
 interface PaymentsTableProps {
   payments: CrmPayment[];
   updatingId: string | null;
   canReviewPayments?: boolean;
+  saeConnected?: boolean;
   onApprove: (paymentId: string) => void;
   onApproveManual: (paymentId: string) => void;
   onReject: (paymentId: string) => void;
   onEdit: (payment: CrmPayment) => void;
+  onConcileSae?: (payment: CrmPayment) => void;
   onOpenChat?: (conversationId: number) => void;
 }
 
@@ -59,10 +70,12 @@ export const PaymentsTable = ({
   payments,
   updatingId,
   canReviewPayments = true,
+  saeConnected = false,
   onApprove,
   onApproveManual,
   onReject,
   onEdit,
+  onConcileSae,
   onOpenChat,
 }: PaymentsTableProps) => {
   if (!payments.length) {
@@ -92,6 +105,7 @@ export const PaymentsTable = ({
               <TableHead className={CRM_SURFACES.textMuted}>Referencia</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Factura</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Estado</TableHead>
+              <TableHead className={CRM_SURFACES.textMuted}>SAE</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>F. Aprobación</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Revisión</TableHead>
             </TableRow>
@@ -116,6 +130,18 @@ export const PaymentsTable = ({
                 ? formatPaymentDateTime(payment.approved_at)
                 : "—";
               const amountDelta = getPaymentAmountDelta(payment);
+              const saeLabel = formatSaeStageLabel(payment.sae?.stage);
+              const isSaePayment = !String(payment.wispro_client_id || "").trim();
+              const showSaeConcile =
+                saeConnected &&
+                isSaePayment &&
+                canReviewPayments &&
+                Boolean(onConcileSae) &&
+                payment.status !== "RECHAZADO" &&
+                payment.status !== "DUPLICADO" &&
+                payment.sae?.stage !== "conciliada" &&
+                payment.sae?.stage !== "registrada" &&
+                !payment.sae?.conciliadoAt;
               const conversationId = Number(payment.conversation_id);
               const hasCrmChat =
                 Number.isFinite(conversationId) && conversationId > 0;
@@ -188,6 +214,24 @@ export const PaymentsTable = ({
                   <TableCell>
                     <StatusBadge status={payment.status} />
                   </TableCell>
+                  <TableCell>
+                    {saeLabel ? (
+                      <span
+                        className={`inline-flex max-w-36 truncate rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                          payment.sae?.stage === "conciliada"
+                            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : payment.sae?.stage === "error" ||
+                                payment.sae?.stage === "registrada"
+                              ? "bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                              : "bg-slate-500/10 text-slate-700 dark:text-slate-200"
+                        }`}
+                        title={payment.sae?.error || saeLabel}>
+                        {saeLabel}
+                      </span>
+                    ) : (
+                      <span className={CRM_SURFACES.textMuted}>—</span>
+                    )}
+                  </TableCell>
                   <TableCell
                     className={
                       approvedAt === "—"
@@ -247,12 +291,29 @@ export const PaymentsTable = ({
                             size="sm"
                             variant="success"
                             disabled={isUpdating || !canApprove}
-                            title={approveHint}
+                            title={
+                              saeConnected
+                                ? `${approveHint} (envía conciliación a SAE)`
+                                : approveHint
+                            }
                             onClick={() => onApprove(payment.id)}
                             aria-label={approveHint}>
                             <CheckCircle2 className="size-4" aria-hidden="true" />
                             Aprobar
                           </CrmButton>
+                          {showSaeConcile ? (
+                            <CrmButton
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={isUpdating}
+                              title={`Conciliar en SAE el pago de ${clientName}`}
+                              aria-label={`Conciliar en SAE el pago de ${clientName}`}
+                              onClick={() => onConcileSae?.(payment)}>
+                              <Landmark className="size-4" aria-hidden="true" />
+                              Conciliar
+                            </CrmButton>
+                          ) : null}
                           <CrmButton
                             type="button"
                             size="sm"

@@ -11,7 +11,6 @@ import {
   listOrganizationSaeAccounts,
   uniqueReceptorBanks,
 } from "@/app/api/crm/_lib/sae-accounts";
-import { syncSaeRegistrationIfConnected } from "./sae-payment-sync";
 
 export const CRM_PAYMENT_STATUSES = [
   "RECIBIDO",
@@ -438,8 +437,8 @@ export const applyCrmPaymentExtraction = async (
       }
 
       if (!data) return { ok: true, payment: null, duplicate: false };
-      const synced = await syncSaeRegistrationIfConnected(supabase, data);
-      return { ok: true, payment: synced, duplicate: false };
+      // SAE sync is desk-driven (conciliar only). Intake stays CRM-local.
+      return { ok: true, payment: data, duplicate: false };
     }
 
     const inserted = await insertCrmPayment(supabase, {
@@ -447,8 +446,7 @@ export const applyCrmPaymentExtraction = async (
       status: nextStatus,
     });
     if (!inserted.ok || !inserted.payment || inserted.duplicate) return inserted;
-    const synced = await syncSaeRegistrationIfConnected(supabase, inserted.payment);
-    return { ...inserted, payment: synced };
+    return inserted;
   } catch (error) {
     console.error(`${LOG_PREFIX} extract_unexpected`, {
       error: error instanceof Error ? error.message : String(error),

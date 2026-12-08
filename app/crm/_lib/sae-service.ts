@@ -66,17 +66,18 @@ export const saeService = {
     observacion?: string | null;
     cambio?: string | null;
     telefono?: string | null;
-    modo?: "reportes" | "conciliados";
+    /** Always conciliados — reportes is disabled. */
+    modo?: "conciliados";
   }): Promise<{ resultado: string; info?: string | null }> {
     const response = await fetch("/api/crm/sae/pagos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, modo: "conciliados" }),
     });
 
     const body = await response.json();
     if (!response.ok) {
-      throw new Error(body.error || "No se pudo reportar el pago");
+      throw new Error(body.error || "No se pudo conciliar el pago");
     }
 
     return body.data;

@@ -21,7 +21,7 @@ import {
 import { CrmAuthError, getCrmAuthContext } from "@/app/api/crm/_lib/crm-auth-context";
 import { OrganizationScopeError, resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
 import {
-  registerSaePayment,
+  conciliateSaePayment,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
 import { getCrmSettings } from "@/app/api/crm/_lib/crm-settings";
@@ -556,16 +556,20 @@ export async function PATCH(req: NextRequest) {
         if (!registered) throw new Error("No se pudo aprobar el pago en Wispro");
         payment = registered;
       } else {
-        const registered = await registerSaePayment(supabase, currentPayment, {
-          force: true,
-        });
-        const snapshot = readSaePaymentSnapshot(registered.receipt_metadata);
-        if (!snapshot.registroAt) {
+        // SAE: only /pagos/conciliados — never /pagos/reportes.
+        const conciliado = await conciliateSaePayment(
+          supabase,
+          currentPayment,
+        );
+        const snapshot = readSaePaymentSnapshot(conciliado.receipt_metadata);
+        if (!snapshot.conciliadoAt) {
           throw new SaePaymentSyncError(
-            snapshot.error || "SAE no registró el pago",
+            snapshot.error || "SAE no concilió el pago",
+            409,
+            conciliado,
           );
         }
-        const approved = await approveCrmPaymentManual(supabase, registered);
+        const approved = await approveCrmPaymentManual(supabase, conciliado);
         if (!approved) throw new Error("No se pudo aprobar el pago");
         payment = approved;
       }
@@ -605,10 +609,26 @@ export async function PATCH(req: NextRequest) {
         assign_skip_reason: ownership.skipReason,
       });
     } catch (approvalError) {
+      if (approvalError instanceof SaePaymentSyncError) {
+        const failedPayment = approvalError.payment || currentPayment;
+        return NextResponse.json(
+          {
+            ok: false,
+            error: approvalError.message,
+            code: approvalError.code,
+            payment: {
+              ...failedPayment,
+              sae: readSaePaymentSnapshot(failedPayment.receipt_metadata),
+            },
+          },
+          { status: approvalError.status },
+        );
+      }
+
       const message =
         approvalError instanceof Error
           ? approvalError.message
-          : "No se pudo registrar el pago";
+          : "No se pudo aprobar el pago";
 
       const payment = await markCrmPaymentApprovalError(supabase, {
         paymentId: currentPayment.id,
@@ -619,7 +639,12 @@ export async function PATCH(req: NextRequest) {
         {
           ok: false,
           error: message,
-          payment,
+          payment: payment
+            ? {
+                ...payment,
+                sae: readSaePaymentSnapshot(payment.receipt_metadata),
+              }
+            : undefined,
         },
         { status: 502 },
       );
