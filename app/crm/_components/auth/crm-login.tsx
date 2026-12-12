@@ -19,12 +19,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
+import type { LoginResult } from "../../_hooks/use-crm-auth";
 import { requireText } from "../../_lib/validators";
 import { ShinyText } from "@/components/react-bits/shiny-text";
 
 interface CrmLoginProps {
   isSubmitting: boolean;
-  onLogin: (email: string, password: string) => Promise<boolean>;
+  onLogin: (email: string, password: string) => Promise<LoginResult>;
   onRegister?: (data: {
     organizationName: string;
     name: string;
@@ -68,9 +69,9 @@ export const CrmLogin = ({
         return;
       }
 
-      const success = await onLogin(email.trim(), password);
-      if (!success) {
-        setError("Correo o contraseña incorrectos");
+      const result = await onLogin(email.trim(), password);
+      if (!result.ok) {
+        setError(result.error);
       }
       return;
     }

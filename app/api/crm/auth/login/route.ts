@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getSupabaseAdmin } from "../../_lib/supabase-admin";
+import {
+  getSupabaseAdmin,
+  getSupabaseAuthVerifier,
+} from "../../_lib/supabase-admin";
 import {
   CRM_SESSION_COOKIE,
   createSignedSessionToken,
@@ -29,8 +32,10 @@ export async function POST(req: NextRequest) {
     // 1. Intentar autenticación mediante Supabase Auth (auth.users)
     let authUserId: string | null = null;
     try {
+      // Cliente aislado: signInWithPassword cambia el JWT del cliente y rompería
+      // las consultas posteriores del cliente admin por RLS.
       const { data: authData, error: authError } =
-        await supabase.auth.signInWithPassword({
+        await getSupabaseAuthVerifier().auth.signInWithPassword({
           email,
           password,
         });

@@ -12,6 +12,8 @@ import type {
   OrganizationRole,
 } from "../_lib/types";
 
+export type LoginResult = { ok: true } | { ok: false; error: string };
+
 export const useCrmAuth = () => {
   const [agent, setAgent] = useState<Agent | null>(null);
   const [organization, setOrganization] = useState<Organization | null>(null);
@@ -62,7 +64,10 @@ export const useCrmAuth = () => {
     window.localStorage.setItem(CRM_STORAGE_KEY, JSON.stringify(nextAgent));
   };
 
-  const login = async (email: string, password: string) => {
+  const login = async (
+    email: string,
+    password: string,
+  ): Promise<LoginResult> => {
     setIsSubmitting(true);
     try {
       const loggedAgent = await crmService.loginAgent(email, password);
@@ -72,12 +77,13 @@ export const useCrmAuth = () => {
       setOrganizationRole(session.organizationRole);
       setOrganizations(await crmService.getOrganizations());
       toast.success("Acceso correcto");
-      return true;
+      return { ok: true };
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Correo o contraseña incorrectos";
-      toast.error(message);
-      return false;
+        error instanceof Error && error.message
+          ? error.message
+          : "Correo o contraseña incorrectos";
+      return { ok: false, error: message };
     } finally {
       setIsSubmitting(false);
     }
