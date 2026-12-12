@@ -3,12 +3,20 @@ import { parseSaeCuentasBancarias, type SaeCuentaBancaria } from "./sae-cuentas.
 export class SaeApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  /** Raw JSON body returned by SAE (when available), useful for server logs. */
+  readonly payload?: unknown;
 
-  constructor(message: string, status = 500, code?: string) {
+  constructor(
+    message: string,
+    status = 500,
+    code?: string,
+    payload?: unknown,
+  ) {
     super(message);
     this.name = "SaeApiError";
     this.status = status;
     this.code = code;
+    this.payload = payload;
   }
 }
 
@@ -222,7 +230,7 @@ export const saeRequest = async <T>(
       payload && typeof payload === "object" && "error" in payload
         ? String(payload.error)
         : `La facturación respondió con estado HTTP ${response.status}`;
-    throw new SaeApiError(errorMsg, response.status);
+    throw new SaeApiError(errorMsg, response.status, undefined, payload);
   }
 
   return payload as T;

@@ -159,6 +159,18 @@ const saeErrorMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
+/** Server log of SAE's answer to `/v1/pagos/conciliados` (no credentials included). */
+const logSaeConciliado = (
+  outcome: "ok" | "error",
+  details: Record<string, unknown>,
+) => {
+  const log = outcome === "ok" ? console.info : console.error;
+  log(
+    `[SAE_CONCILIADO] ${outcome}`,
+    JSON.stringify({ at: new Date().toISOString(), ...details }),
+  );
+};
+
 /**
  * @deprecated SAE `/v1/pagos/reportes` must not be used — conciliar already registers.
  * Kept as a no-op so legacy callers do not push duplicate payments to SAE.
@@ -335,15 +347,24 @@ export const conciliateSaePayment = async (
     );
   }
 
+  const conciliadoPayload = {
+    id_contrato: idContrato,
+    id_cuba: cuenta.id_cuba,
+    monto: facts.monto,
+    referencia: facts.referencia,
+    fecha: facts.fecha,
+    observacion: `Conciliado CRM #${current.id.slice(0, 8)}`,
+    cambio: readCambio(current),
+  };
+
   try {
-    const response = await postSaePagoConciliado(config, {
-      id_contrato: idContrato,
-      id_cuba: cuenta.id_cuba,
-      monto: facts.monto,
-      referencia: facts.referencia,
-      fecha: facts.fecha,
-      observacion: `Conciliado CRM #${current.id.slice(0, 8)}`,
-      cambio: readCambio(current),
+    const response = await postSaePagoConciliado(config, conciliadoPayload);
+
+    logSaeConciliado("ok", {
+      paymentId: current.id,
+      organizationId: current.organization_id,
+      request: conciliadoPayload,
+      response,
     });
 
     return writeSaeMetadata(supabase, current.id, {
@@ -361,6 +382,14 @@ export const conciliateSaePayment = async (
     });
   } catch (error) {
     const message = saeErrorMessage(error, "No se pudo conciliar el pago");
+    logSaeConciliado("error", {
+      paymentId: current.id,
+      organizationId: current.organization_id,
+      request: conciliadoPayload,
+      httpStatus: error instanceof SaeApiError ? error.status : null,
+      response: error instanceof SaeApiError ? error.payload ?? null : null,
+      error: message,
+    });
     const updated = await writeSaeMetadata(supabase, current.id, {
       sae_stage: "error",
       sae_id_contrato: idContrato,
