@@ -66,6 +66,36 @@ export const isBillingPlanCode = (value: string): value is BillingPlanCode =>
 export const isPublicBillingPlanCode = (value: string): value is PublicBillingPlanCode =>
   PUBLIC_BILLING_PLANS.some((plan) => plan.code === value);
 
+export const billingPlanByCode = (code: string) =>
+  BILLING_PLANS.find((plan) => plan.code === code) ?? null;
+
+export const PLATFORM_PAYMENT_METHOD_IDS = ["zelle", "binance", "bolivares"] as const;
+
+export type PlatformPaymentMethod = (typeof PLATFORM_PAYMENT_METHOD_IDS)[number];
+
+export const PLATFORM_PAYMENT_METHODS: { id: PlatformPaymentMethod; label: string }[] = [
+  { id: "zelle", label: "Zelle" },
+  { id: "binance", label: "Binance" },
+  { id: "bolivares", label: "Bolívares" },
+];
+
+export const isPlatformPaymentMethod = (value: string): value is PlatformPaymentMethod =>
+  (PLATFORM_PAYMENT_METHOD_IDS as readonly string[]).includes(value);
+
+export const platformPaymentMethodLabel = (method: string) =>
+  PLATFORM_PAYMENT_METHODS.find((item) => item.id === method)?.label || method;
+
+export const subscriptionStatusLabel = (status: string | null | undefined) => {
+  if (status === "active") return "Activo";
+  if (status === "pending_payment") return "Pendiente de pago";
+  if (status === "suspended") return "Suspendido";
+  if (status === "in_review") return "En revisión";
+  if (status === "processing") return "Procesando";
+  if (status === "approved") return "Aprobado";
+  if (status === "rejected") return "Rechazado";
+  return "Sin plan";
+};
+
 export const CREDIT_COSTS = {
   text: 1,
   audio: 1,

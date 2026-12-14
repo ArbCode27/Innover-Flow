@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -133,7 +133,22 @@ export const CrmSidebar = ({
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgPlan, setNewOrgPlan] = useState("profesional");
   const [isCreatingOrg, setIsCreatingOrg] = useState(false);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [createError, setCreateError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/admin/session", { cache: "no-store" })
+      .then((response) => {
+        if (!cancelled) setIsPlatformAdmin(response.ok);
+      })
+      .catch(() => {
+        if (!cancelled) setIsPlatformAdmin(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleOpenCreateOrg = () => {
     setNewOrgName("");
@@ -270,6 +285,11 @@ export const CrmSidebar = ({
               <DropdownMenuItem onClick={onToggleStatus} className={CRM_MENU_ITEM}>
                 Cambiar mi estado
               </DropdownMenuItem>
+              {isPlatformAdmin ? (
+                <DropdownMenuItem asChild className={CRM_MENU_ITEM}>
+                  <a href="/admin">Consola Innover</a>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 onClick={onLogout}
                 className="cursor-pointer text-red-700 focus:bg-red-50 focus:text-red-900 dark:text-red-100 dark:focus:bg-red-950/60 dark:focus:text-white">
@@ -329,6 +349,9 @@ export const CrmSidebar = ({
                   </option>
                 ))}
               </select>
+              <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                Queda pendiente de pago. El agente se activa cuando Innover aprueba el comprobante en Consumo.
+              </p>
             </div>
 
             {createError ? (

@@ -5,10 +5,7 @@ import {
   CrmAuthError,
   getCrmAuthContext,
 } from "../../_lib/crm-auth-context";
-import {
-  assignOrganizationPlan,
-  readOrganizationCreditUsage,
-} from "../../_lib/organization-credits";
+import { readOrganizationCreditUsage } from "../../_lib/organization-credits";
 import { getSupabaseAdmin } from "../../_lib/supabase-admin";
 
 const updateSchema = z.object({
@@ -63,11 +60,6 @@ export const PATCH = async (request: NextRequest) => {
       );
     }
 
-    await assignOrganizationPlan(supabase, {
-      organizationId: context.organizationId,
-      planCode: current.plan_code,
-      assignedBy: context.agentId,
-    });
     const { error } = await supabase
       .from("organization_subscriptions")
       .update({

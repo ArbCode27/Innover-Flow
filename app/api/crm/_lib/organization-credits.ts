@@ -89,6 +89,7 @@ export const assignOrganizationPlan = async (
     planCode: string;
     assignedBy?: number | null;
     publicOnly?: boolean;
+    status?: "pending_payment" | "active" | "suspended";
   },
 ) => {
   const allowed = input.publicOnly
@@ -98,16 +99,35 @@ export const assignOrganizationPlan = async (
     throw new Error("El plan seleccionado no está disponible");
   }
 
-  const { error } = await supabase.from("organization_subscriptions").upsert(
-    {
-      organization_id: input.organizationId,
-      plan_code: input.planCode as BillingPlanCode,
-      status: "active",
-      assigned_by: input.assignedBy ?? null,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "organization_id" },
-  );
+  const now = new Date().toISOString();
+  const { data: existing, error: readError } = await supabase
+    .from("organization_subscriptions")
+    .select("organization_id")
+    .eq("organization_id", input.organizationId)
+    .maybeSingle();
+  if (readError) throw readError;
+
+  if (existing) {
+    const { error } = await supabase
+      .from("organization_subscriptions")
+      .update({
+        plan_code: input.planCode as BillingPlanCode,
+        assigned_by: input.assignedBy ?? null,
+        updated_at: now,
+        ...(input.status ? { status: input.status } : {}),
+      })
+      .eq("organization_id", input.organizationId);
+    if (error) throw error;
+    return;
+  }
+
+  const { error } = await supabase.from("organization_subscriptions").insert({
+    organization_id: input.organizationId,
+    plan_code: input.planCode as BillingPlanCode,
+    status: input.status ?? "pending_payment",
+    assigned_by: input.assignedBy ?? null,
+    updated_at: now,
+  });
   if (error) throw error;
 };
 
@@ -124,8 +144,10 @@ export type OrganizationCreditUsage = {
   } | null;
   overagePolicy: "pause" | "bill" | null;
   status: string | null;
+  paymentExempt: boolean;
   includedCredits: number;
   usedCredits: number;
+  lifetimeCredits: number;
   remainingCredits: number;
   overageCredits: number;
   alerted80: boolean;
@@ -165,8 +187,10 @@ export const readOrganizationCreditUsage = async (
       : null,
     overagePolicy: policy,
     status: typeof row.status === "string" ? row.status : null,
+    paymentExempt: row.payment_exempt === true,
     includedCredits: readNumber(row.included_credits),
     usedCredits: readNumber(row.used_credits),
+    lifetimeCredits: readNumber(row.lifetime_credits),
     remainingCredits: readNumber(row.remaining_credits),
     overageCredits: readNumber(row.overage_credits),
     alerted80: row.alerted_80 === true,

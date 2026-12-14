@@ -26,6 +26,11 @@ import {
   readFranchiseCreditUsage,
 } from "../_lib/organization-credits";
 import { isBillingPlanCode } from "@/lib/billing/plans";
+import {
+  createPlatformPayment,
+  PlatformBillingError,
+  platformReceiptSchema,
+} from "../_lib/platform-billing";
 
 const SAE_DEFAULT_URL = "https://apiservice.saeplus.com";
 
@@ -56,6 +61,7 @@ const franchiseSchema = z.object({
     .trim()
     .refine(isBillingPlanCode, "Elige un plan para esta sede")
     .optional(),
+  payment: platformReceiptSchema.optional(),
 });
 
 const deleteSchema = z.object({
@@ -64,7 +70,11 @@ const deleteSchema = z.object({
 });
 
 const handleError = (error: unknown) => {
-  if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
+  if (
+    error instanceof CrmAuthError
+    || error instanceof OrganizationScopeError
+    || error instanceof PlatformBillingError
+  ) {
     return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
   }
   const message = readQueryError(error, "No se pudo administrar la franquicia");
@@ -445,6 +455,125 @@ const ensureFranchiseLogin = async (
   }
 };
 
+export const provisionFranchiseOrganization = async (input: {
+  parentOrganizationId: string;
+  agentId: number;
+  name: string;
+  saeFranchiseName: string;
+  planCode: string;
+  sae: z.infer<typeof saeCredentialsSchema>;
+  login: { email: string; password: string };
+}) => {
+  const supabase = getSupabaseAdmin();
+  const { data: existing, error: existingError } = await supabase
+    .from("organizations")
+    .select("id, name, sae_franchise_name")
+    .eq("parent_organization_id", input.parentOrganizationId)
+    .eq("name", input.name)
+    .eq("sae_franchise_name", input.saeFranchiseName)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) {
+    await assignOrganizationPlan(supabase, {
+      organizationId: existing.id,
+      planCode: input.planCode,
+      assignedBy: input.agentId,
+      status: "active",
+    });
+    return {
+      franchise: {
+        id: existing.id,
+        name: existing.name,
+        saeFranchiseName: existing.sae_franchise_name,
+      },
+      claimed: null,
+    };
+  }
+
+  const parent = await supabase
+    .from("organizations")
+    .select("timezone, currency")
+    .eq("id", input.parentOrganizationId)
+    .single();
+  if (parent.error) throw parent.error;
+
+  const slug = await generateUniqueSlug(supabase, input.name);
+  const { data: created, error } = await supabase
+    .from("organizations")
+    .insert({
+      name: input.name,
+      slug,
+      status: "active",
+      timezone: parent.data.timezone,
+      currency: parent.data.currency,
+      parent_organization_id: input.parentOrganizationId,
+      sae_franchise_name: input.saeFranchiseName,
+    })
+    .select("id, name, sae_franchise_name")
+    .single();
+  if (error) throw error;
+
+  const { error: membershipError } = await supabase.from("organization_members").insert({
+    organization_id: created.id,
+    agent_id: input.agentId,
+    role: "owner",
+    status: "active",
+  });
+  if (membershipError) {
+    await supabase.from("organizations").delete().eq("id", created.id);
+    throw membershipError;
+  }
+
+  const { data: admins } = await supabase
+    .from("organization_members")
+    .select("agent_id, role, status")
+    .eq("organization_id", input.parentOrganizationId)
+    .in("role", ["owner", "admin"])
+    .eq("status", "active");
+  const extraMembers = (admins || [])
+    .filter((member) => member.agent_id !== input.agentId)
+    .map((member) => ({
+      organization_id: created.id,
+      agent_id: member.agent_id,
+      role: member.role,
+      status: "active" as const,
+    }));
+  if (extraMembers.length) {
+    await supabase.from("organization_members").upsert(extraMembers, {
+      onConflict: "organization_id,agent_id",
+    });
+  }
+
+  await seedDefaultOrganizationData(supabase, created.id, input.agentId);
+  await assignOrganizationPlan(supabase, {
+    organizationId: created.id,
+    planCode: input.planCode,
+    assignedBy: input.agentId,
+    status: "active",
+  });
+  try {
+    await connectFranchiseSae(supabase, created.id, input.agentId, input.sae);
+    await ensureFranchiseLogin(supabase, input.parentOrganizationId, created, input.login);
+  } catch (connectError) {
+    await supabase.from("organizations").delete().eq("id", created.id);
+    throw connectError;
+  }
+  const claimed = await claimFranchisePadron(
+    supabase,
+    input.parentOrganizationId,
+    created.id,
+    String(created.sae_franchise_name || input.saeFranchiseName),
+  );
+  return {
+    franchise: {
+      id: created.id,
+      name: created.name,
+      saeFranchiseName: created.sae_franchise_name,
+    },
+    claimed,
+  };
+};
+
 export const POST = async (request: NextRequest) => {
   try {
     const { context } = await requireRootAdmin(request);
@@ -474,89 +603,100 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
+    const sae = parsed.data.sae;
+    const login = parsed.data.login;
+    const planCode = parsed.data.planCode;
+    const payment = parsed.data.payment;
+    if (!sae || !login?.password || !planCode || !payment) {
+      return NextResponse.json(
+        { ok: false, error: "Faltan el plan, las credenciales o el comprobante de pago" },
+        { status: 400 },
+      );
+    }
+
     const supabase = getSupabaseAdmin();
-    const parent = await supabase
-      .from("organizations")
-      .select("timezone, currency")
-      .eq("id", context.organizationId)
-      .single();
-    if (parent.error) throw parent.error;
-
-    const slug = await generateUniqueSlug(supabase, parsed.data.name);
-    const { data: created, error } = await supabase
-      .from("organizations")
-      .insert({
-        name: parsed.data.name,
-        slug,
-        status: "active",
-        timezone: parent.data.timezone,
-        currency: parent.data.currency,
-        parent_organization_id: context.organizationId,
-        sae_franchise_name: parsed.data.saeFranchiseName,
-      })
-      .select("id, name, sae_franchise_name")
-      .single();
-    if (error) throw error;
-
-    const { error: membershipError } = await supabase.from("organization_members").insert({
-      organization_id: created.id,
-      agent_id: context.agentId,
-      role: "owner",
-      status: "active",
-    });
-    if (membershipError) {
-      await supabase.from("organizations").delete().eq("id", created.id);
-      throw membershipError;
-    }
-
-    const { data: admins } = await supabase
-      .from("organization_members")
-      .select("agent_id, role, status")
+    const { data: parentPlan, error: parentPlanError } = await supabase
+      .from("organization_subscriptions")
+      .select("status")
       .eq("organization_id", context.organizationId)
-      .in("role", ["owner", "admin"])
-      .eq("status", "active");
-    const extraMembers = (admins || [])
-      .filter((member) => member.agent_id !== context.agentId)
-      .map((member) => ({
-        organization_id: created.id,
-        agent_id: member.agent_id,
-        role: member.role,
-        status: "active" as const,
-      }));
-    if (extraMembers.length) {
-      await supabase.from("organization_members").upsert(extraMembers, {
-        onConflict: "organization_id,agent_id",
-      });
+      .maybeSingle<{ status: string }>();
+    if (parentPlanError) throw parentPlanError;
+    if (parentPlan?.status !== "active") {
+      return NextResponse.json(
+        { ok: false, error: "El plan de la organización principal debe estar activo antes de solicitar una sede" },
+        { status: 409 },
+      );
     }
 
-    await seedDefaultOrganizationData(supabase, created.id, context.agentId);
-    await assignOrganizationPlan(supabase, {
-      organizationId: created.id,
-      planCode: parsed.data.planCode,
-      assignedBy: context.agentId,
-    });
-    try {
-      await connectFranchiseSae(supabase, created.id, context.agentId, parsed.data.sae);
-      await ensureFranchiseLogin(supabase, context.organizationId, created, parsed.data.login);
-    } catch (connectError) {
-      await supabase.from("organizations").delete().eq("id", created.id);
-      throw connectError;
+    const { data: existingOrg, error: existingOrgError } = await supabase
+      .from("organizations")
+      .select("id")
+      .eq("parent_organization_id", context.organizationId)
+      .eq("sae_franchise_name", parsed.data.saeFranchiseName)
+      .maybeSingle();
+    if (existingOrgError) throw existingOrgError;
+    if (existingOrg) {
+      return NextResponse.json(
+        { ok: false, error: "Ya existe una sede con ese nombre de SAE" },
+        { status: 409 },
+      );
     }
-    const claimed = await claimFranchisePadron(
-      supabase,
-      context.organizationId,
-      created.id,
-      String(created.sae_franchise_name || parsed.data.saeFranchiseName),
-    );
+
+    const { data: openRequest, error: openRequestError } = await supabase
+      .from("sede_requests")
+      .select("id")
+      .eq("parent_organization_id", context.organizationId)
+      .eq("sae_franchise_name", parsed.data.saeFranchiseName)
+      .in("status", ["pending_payment", "in_review", "processing"])
+      .maybeSingle();
+    if (openRequestError) throw openRequestError;
+    if (openRequest) {
+      return NextResponse.json(
+        { ok: false, error: "Ya hay una solicitud en revisión para ese nombre de SAE" },
+        { status: 409 },
+      );
+    }
+
+    const secrets = encryptIntegrationSecret(JSON.stringify({
+      sae,
+      login: { email: login.email, password: login.password },
+    }));
+    const { data: sedeRequest, error: requestError } = await supabase
+      .from("sede_requests")
+      .insert({
+        parent_organization_id: context.organizationId,
+        name: parsed.data.name,
+        sae_franchise_name: parsed.data.saeFranchiseName,
+        plan_code: planCode,
+        status: "in_review",
+        requested_by: context.agentId,
+        secrets_encrypted: secrets,
+        updated_at: new Date().toISOString(),
+      })
+      .select("id, name, status")
+      .single();
+    if (requestError) throw requestError;
+
+    try {
+      await createPlatformPayment(supabase, {
+        organizationId: context.organizationId,
+        kind: "sede",
+        planCode,
+        method: payment.method,
+        reference: payment.reference,
+        note: payment.note,
+        submittedBy: context.agentId,
+        sedeRequestId: sedeRequest.id,
+      });
+    } catch (paymentError) {
+      await supabase.from("sede_requests").delete().eq("id", sedeRequest.id);
+      throw paymentError;
+    }
+
     return NextResponse.json({
       ok: true,
-      franchise: {
-        id: created.id,
-        name: created.name,
-        saeFranchiseName: created.sae_franchise_name,
-      },
-      ...claimed,
-    });
+      request: { id: sedeRequest.id, name: sedeRequest.name, status: sedeRequest.status },
+    }, { status: 201 });
   } catch (error) {
     return handleError(error);
   }
@@ -574,6 +714,23 @@ export const PATCH = async (request: NextRequest) => {
     }
 
     const supabase = getSupabaseAdmin();
+    if (parsed.data.planCode) {
+      const { data: currentPlan, error: planError } = await supabase
+        .from("organization_subscriptions")
+        .select("plan_code")
+        .eq("organization_id", parsed.data.id)
+        .maybeSingle<{ plan_code: string }>();
+      if (planError) throw planError;
+      if (currentPlan?.plan_code !== parsed.data.planCode) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "El cambio de plan se aplica cuando Innover aprueba el pago. Regístralo en Consumo de esa sede.",
+          },
+          { status: 409 },
+        );
+      }
+    }
     const { data, error } = await supabase
       .from("organizations")
       .update({
@@ -592,13 +749,6 @@ export const PATCH = async (request: NextRequest) => {
         { ok: false, error: "Esa franquicia no pertenece a esta organización" },
         { status: 404 },
       );
-    }
-    if (parsed.data.planCode) {
-      await assignOrganizationPlan(supabase, {
-        organizationId: parsed.data.id,
-        planCode: parsed.data.planCode,
-        assignedBy: context.agentId,
-      });
     }
     if (parsed.data.sae) {
       await connectFranchiseSae(supabase, data.id, context.agentId, parsed.data.sae);

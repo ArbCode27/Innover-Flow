@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -19,7 +19,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ShinyText } from "@/components/react-bits/shiny-text";
-import { RegisterOrganizationDialog } from "@/components/landing/register-organization-dialog";
 import { PUBLIC_BILLING_PLANS, type PublicBillingPlanCode } from "@/lib/billing/plans";
 
 interface FeatureCardItem {
@@ -546,12 +545,11 @@ const LandingFooter = ({ onOpenRegister }: FooterProps) => {
 };
 
 const LandingPage = () => {
-  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<PublicBillingPlanCode>("profesional");
+  const router = useRouter();
 
   const handleOpenRegister = (planCode?: PublicBillingPlanCode) => {
-    setSelectedPlan(planCode || "profesional");
-    setIsRegisterOpen(true);
+    const plan = planCode || "profesional";
+    router.push(`/registro?plan=${plan}`);
   };
 
   return (
@@ -564,12 +562,6 @@ const LandingPage = () => {
         <LandingCallToAction onOpenRegister={handleOpenRegister} />
       </main>
       <LandingFooter onOpenRegister={handleOpenRegister} />
-
-      <RegisterOrganizationDialog
-        open={isRegisterOpen}
-        onOpenChange={setIsRegisterOpen}
-        initialPlan={selectedPlan}
-      />
     </div>
   );
 };

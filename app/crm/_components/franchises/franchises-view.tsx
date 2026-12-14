@@ -34,7 +34,12 @@ import {
   formatFranchiseClaimMessage,
   type FranchiseClaimCounts,
 } from "../../_lib/franchise-claim";
-import { BILLING_PLANS } from "@/lib/billing/plans";
+import {
+  BILLING_PLANS,
+  PLATFORM_PAYMENT_METHODS,
+  subscriptionStatusLabel,
+  type PlatformPaymentMethod,
+} from "@/lib/billing/plans";
 import type { FranchiseOption, OrganizationRole } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
@@ -54,6 +59,18 @@ type FranchiseDraft = {
   loginEmail: string;
   loginPassword: string;
   planCode: string;
+  paymentMethod: PlatformPaymentMethod;
+  paymentReference: string;
+};
+
+type SedeRequestItem = {
+  id: string;
+  name: string;
+  saeFranchiseName: string;
+  planName: string;
+  status: string;
+  rejectionReason: string | null;
+  payment: { reference: string; status: string } | null;
 };
 
 type AccessDraft = {
@@ -78,6 +95,8 @@ const emptyDraft = (): FranchiseDraft => ({
   loginEmail: "",
   loginPassword: "",
   planCode: "profesional",
+  paymentMethod: "zelle",
+  paymentReference: "",
 });
 
 const statusLabel = (status: FranchiseOption["status"]) =>
@@ -95,6 +114,7 @@ export const FranchisesView = ({
 }) => {
   const canEdit = organizationRole === "owner" || organizationRole === "admin";
   const [franchises, setFranchises] = useState<FranchiseOption[]>([]);
+  const [sedeRequests, setSedeRequests] = useState<SedeRequestItem[]>([]);
   const [schemaReady, setSchemaReady] = useState(true);
   const [isRoot, setIsRoot] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
@@ -122,6 +142,11 @@ export const FranchisesView = ({
       setSchemaReady(payload.schemaReady !== false);
       setIsRoot(Boolean(payload.isRoot));
       setFranchises(payload.franchises || []);
+      const requestsResponse = await fetch("/api/crm/sede-requests", { cache: "no-store" });
+      if (requestsResponse.ok) {
+        const requestsPayload = (await requestsResponse.json()) as { requests?: SedeRequestItem[] };
+        setSedeRequests(requestsPayload.requests || []);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -156,6 +181,10 @@ export const FranchisesView = ({
       toast.error("Indica el correo y una contraseña de al menos 6 caracteres");
       return;
     }
+    if (!draft.id && draft.paymentReference.trim().length < 4) {
+      toast.error("Indica la referencia del pago del plan");
+      return;
+    }
     if (needsCredentials && (!apiToken || !apiConnect)) {
       toast.error("Indica el Api-Token y el Api-Connect de SAE");
       return;
@@ -181,6 +210,9 @@ export const FranchisesView = ({
           login: draft.id
             ? undefined
             : { email: draft.loginEmail.trim(), password: draft.loginPassword },
+          payment: draft.id
+            ? undefined
+            : { method: draft.paymentMethod, reference: draft.paymentReference.trim() },
         }),
       });
       const payload = (await response.json()) as {
@@ -192,7 +224,13 @@ export const FranchisesView = ({
         toast.error(payload.error || "No se pudo guardar la franquicia");
         return;
       }
-      const base = draft.id ? "Franquicia actualizada" : "Franquicia creada";
+      if (!draft.id) {
+        toast.success("Solicitud enviada. La sede se crea cuando Innover aprueba el pago.");
+        setDraft(null);
+        await loadFranchises();
+        return;
+      }
+      const base = "Franquicia actualizada";
       toast.success(formatFranchiseClaimMessage(base, payload.claim));
       if (payload.claimError) toast.error(payload.claimError);
       setDraft(null);
@@ -315,6 +353,29 @@ export const FranchisesView = ({
           </CrmButton>
         ) : null}
       </div>
+
+      {sedeRequests.length ? (
+        <section className={`mb-4 rounded-2xl p-4 ${CRM_SURFACES.elevated}`} aria-label="Solicitudes de sede">
+          <h3 className={`text-sm font-semibold ${CRM_SURFACES.textPrimary}`}>Solicitudes de sede</h3>
+          <ul className="mt-3 space-y-2">
+            {sedeRequests.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className={CRM_SURFACES.textPrimary}>
+                  {item.name}
+                  <span className={`ml-2 ${CRM_SURFACES.textMuted}`}>
+                    {item.planName} · SAE {item.saeFranchiseName}
+                  </span>
+                </span>
+                <span className={CRM_SURFACES.textMuted}>
+                  {subscriptionStatusLabel(item.status)}
+                  {item.payment?.reference ? ` · ${item.payment.reference}` : ""}
+                  {item.rejectionReason ? ` · ${item.rejectionReason}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="relative mb-4 max-w-md">
         <Search className={`pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 ${CRM_SURFACES.textMuted}`} aria-hidden="true" />
@@ -440,6 +501,8 @@ export const FranchisesView = ({
                                 loginEmail: "",
                                 loginPassword: "",
                                 planCode: item.planCode || "profesional",
+                                paymentMethod: "zelle",
+                                paymentReference: "",
                               })
                             }
                           >
@@ -506,9 +569,11 @@ export const FranchisesView = ({
       <Dialog open={Boolean(draft)} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{draft?.id ? "Editar franquicia" : "Nueva franquicia"}</DialogTitle>
+            <DialogTitle>{draft?.id ? "Editar franquicia" : "Solicitar sede"}</DialogTitle>
             <DialogDescription>
-              El nombre SAE debe coincidir con franquiciaNombre. Al guardar, esta franquicia recibe los clientes que ya estaban en la principal con ese nombre.
+              {draft?.id
+                ? "El nombre SAE debe coincidir con franquiciaNombre."
+                : "La sede no se crea todavía. Al enviar, queda el pago en revisión y la organización se crea cuando Innover lo aprueba."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -524,6 +589,7 @@ export const FranchisesView = ({
               <Label htmlFor="franchise-plan">Plan de créditos</Label>
               <Select
                 value={draft?.planCode || "profesional"}
+                disabled={Boolean(draft?.id)}
                 onValueChange={(planCode) =>
                   setDraft((current) => current && { ...current, planCode })
                 }
@@ -540,7 +606,9 @@ export const FranchisesView = ({
                 </SelectContent>
               </Select>
               <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
-                El cupo de esta sede es independiente. Si ya hay consumo en el mes, el nuevo cupo aplica desde el mes siguiente.
+                {draft?.id
+                  ? "Para cambiar el plan, registra el pago en Consumo de esa sede. Innover lo aplica al aprobarlo."
+                  : "El cupo de esta sede es independiente y empieza cuando se aprueba el pago."}
               </p>
             </div>
             <div className="space-y-2">
@@ -624,9 +692,46 @@ export const FranchisesView = ({
               <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
                 {draft?.id && draft.saeConnected
                   ? "SAE ya está conectado. Completa token y Api-Connect solo si vas a reemplazarlos."
-                  : "La franquicia no se crea sin credenciales SAE válidas. Quedan cifradas en esa organización."}
+                  : "Las credenciales quedan cifradas hasta la aprobación. Entonces se crea la sede y se conecta SAE."}
               </p>
             </div>
+            {draft?.id ? null : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="franchise-payment-method">Método de pago</Label>
+                  <Select
+                    value={draft?.paymentMethod || "zelle"}
+                    onValueChange={(paymentMethod) =>
+                      setDraft((current) =>
+                        current && { ...current, paymentMethod: paymentMethod as PlatformPaymentMethod },
+                      )
+                    }
+                  >
+                    <SelectTrigger id="franchise-payment-method" aria-label="Método de pago del plan">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className={CRM_MENU}>
+                      {PLATFORM_PAYMENT_METHODS.map((method) => (
+                        <SelectItem key={method.id} value={method.id} className={CRM_MENU_ITEM}>
+                          {method.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="franchise-payment-reference">Referencia del comprobante</Label>
+                  <Input
+                    id="franchise-payment-reference"
+                    value={draft?.paymentReference || ""}
+                    maxLength={80}
+                    onChange={(event) =>
+                      setDraft((current) => current && { ...current, paymentReference: event.target.value })
+                    }
+                  />
+                </div>
+              </>
+            )}
             {draft?.id ? (
               <div className="space-y-2">
                 <Label htmlFor="franchise-status">Estado</Label>
@@ -659,7 +764,7 @@ export const FranchisesView = ({
                 isSaving
                 || !(draft?.name || "").trim()
                 || !(draft?.saeFranchiseName || "").trim()
-                || (!draft?.id && (!(draft?.loginEmail || "").trim() || (draft?.loginPassword || "").trim().length < 6))
+                || (!draft?.id && (!(draft?.loginEmail || "").trim() || (draft?.loginPassword || "").trim().length < 6 || (draft?.paymentReference || "").trim().length < 4))
                 || (
                   (!draft?.id || !draft.saeConnected)
                   && (!(draft?.apiToken || "").trim() || !(draft?.apiConnect || "").trim())
@@ -667,7 +772,7 @@ export const FranchisesView = ({
               }
               onClick={() => void handleSave()}
             >
-              {isSaving ? "Guardando…" : "Guardar"}
+              {isSaving ? "Guardando…" : draft?.id ? "Guardar" : "Enviar solicitud"}
             </CrmButton>
           </DialogFooter>
         </DialogContent>

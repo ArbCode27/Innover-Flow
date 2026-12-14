@@ -102,6 +102,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (!agent) {
+      const { data: pendingApplication } = await supabase
+        .from("organization_applications")
+        .select("id")
+        .eq("owner_email", email.toLowerCase())
+        .eq("status", "submitted")
+        .maybeSingle();
+      if (pendingApplication) {
+        return NextResponse.json(
+          { error: "Tu registro está en revisión. El acceso llega por correo cuando se apruebe el pago." },
+          { status: 403 },
+        );
+      }
       return NextResponse.json(
         { error: "No se encontró el perfil de asesor asociado" },
         { status: 404 },

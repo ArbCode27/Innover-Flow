@@ -126,6 +126,7 @@ export const POST = async (request: NextRequest) => {
       planCode: payload.data.planCode,
       assignedBy: context.agentId,
       publicOnly: true,
+      status: "pending_payment",
     });
 
     // Conmutar automáticamente el agente a su nueva organización

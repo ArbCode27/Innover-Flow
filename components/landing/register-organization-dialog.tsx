@@ -33,7 +33,9 @@ import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { CRM_STORAGE_KEY } from "@/app/crm/_lib/constants";
 import {
+  PLATFORM_PAYMENT_METHODS,
   PUBLIC_BILLING_PLANS,
+  type PlatformPaymentMethod,
   type PublicBillingPlanCode,
 } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
@@ -74,6 +76,8 @@ export const RegisterOrganizationDialog = ({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [planCode, setPlanCode] = useState<PublicBillingPlanCode>(initialPlan);
+  const [paymentMethod, setPaymentMethod] = useState<PlatformPaymentMethod>("zelle");
+  const [paymentReference, setPaymentReference] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -150,6 +154,11 @@ export const RegisterOrganizationDialog = ({
       return;
     }
 
+    if (paymentReference.trim().length < 4) {
+      setErrorMessage("La referencia del pago debe tener al menos 4 caracteres");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -162,6 +171,10 @@ export const RegisterOrganizationDialog = ({
           email: trimmedEmail,
           password,
           planCode,
+          payment: {
+            method: paymentMethod,
+            reference: paymentReference.trim(),
+          },
         }),
       });
 
@@ -186,7 +199,7 @@ export const RegisterOrganizationDialog = ({
       }
 
       setIsSuccess(true);
-      toast.success("¡Organización creada con éxito! Redirigiendo a tu espacio de trabajo...");
+      toast.success("Organización registrada. El agente se activa cuando se apruebe el pago.");
 
       // Redireccionar al CRM tras breve feedback visual
       setTimeout(() => {
@@ -219,7 +232,7 @@ export const RegisterOrganizationDialog = ({
               variant="outline"
               className="border-blue-500/30 bg-blue-500/10 text-xs font-semibold text-blue-600 dark:text-blue-400"
             >
-              Alta Inmediata Multi-Tenant
+              Plan pendiente de confirmación
             </Badge>
           </div>
 
@@ -228,8 +241,8 @@ export const RegisterOrganizationDialog = ({
           </DialogTitle>
 
           <DialogDescription className="text-sm text-slate-500 dark:text-slate-400">
-            Configura tu empresa en Innover Flow. Se aprovisionará un espacio de trabajo con
-            canal móvil de clientes, tickets de campo y conciliación de pagos.
+            Configura tu empresa en Innover Flow. El espacio queda creado y el agente automático
+            se activa cuando Innover confirme el pago del plan.
           </DialogDescription>
         </DialogHeader>
 
@@ -239,11 +252,11 @@ export const RegisterOrganizationDialog = ({
               <CheckCircle2 className="size-8" />
             </div>
             <h3 className="mt-4 text-xl font-bold text-slate-900 dark:text-white">
-              ¡Organización lista!
+              Organización registrada
             </h3>
             <p className="mt-2 max-w-sm text-sm text-slate-500 dark:text-slate-400">
-              Hemos preparado el entorno para <strong>{organizationName}</strong>. Entrando a tu
-              workspace...
+              <strong>{organizationName}</strong> ya tiene su espacio. El agente automático espera
+              la aprobación del pago.
             </p>
             <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400">
               <Spinner className="size-4" />
@@ -298,6 +311,45 @@ export const RegisterOrganizationDialog = ({
                 })}
               </div>
             </fieldset>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="register-payment-method" className="text-xs font-semibold">
+                  Método de pago <span className="text-destructive">*</span>
+                </Label>
+                <select
+                  id="register-payment-method"
+                  required
+                  disabled={isSubmitting}
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value as PlatformPaymentMethod)}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-transparent px-3 text-sm dark:border-white/10"
+                >
+                  {PLATFORM_PAYMENT_METHODS.map((method) => (
+                    <option key={method.id} value={method.id}>{method.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="register-payment-reference" className="text-xs font-semibold">
+                  Referencia <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="register-payment-reference"
+                  required
+                  disabled={isSubmitting}
+                  minLength={4}
+                  maxLength={80}
+                  placeholder="Número del comprobante"
+                  value={paymentReference}
+                  onChange={(event) => setPaymentReference(event.target.value)}
+                  className="rounded-xl"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              El monto es el del plan elegido. Innover revisa el comprobante antes de activar el agente.
+            </p>
 
             {/* Nombre de la Organización */}
             <div className="space-y-1.5">

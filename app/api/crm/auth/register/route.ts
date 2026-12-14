@@ -12,6 +12,7 @@ import {
   seedDefaultOrganizationData,
 } from "../../_lib/organization-seed";
 import { assignOrganizationPlan } from "../../_lib/organization-credits";
+import { createPlatformPayment, platformReceiptSchema } from "../../_lib/platform-billing";
 import { isPublicBillingPlanCode } from "@/lib/billing/plans";
 import type { Agent } from "@/app/crm/_lib/types";
 
@@ -39,6 +40,7 @@ const registerSchema = z.object({
     .string()
     .trim()
     .refine(isPublicBillingPlanCode, "Elige el plan Profesional o Empresarial"),
+  payment: platformReceiptSchema,
 });
 
 export const POST = async (request: NextRequest) => {
@@ -53,7 +55,7 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const { organizationName, name, email, password, planCode } = payload.data;
+    const { organizationName, name, email, password, planCode, payment } = payload.data;
     const supabase = getSupabaseAdmin();
 
     // 1. Verificar si el correo ya está registrado en la tabla de asesores
@@ -224,6 +226,16 @@ export const POST = async (request: NextRequest) => {
       planCode,
       assignedBy: createdAgent.id,
       publicOnly: true,
+      status: "pending_payment",
+    });
+    await createPlatformPayment(supabase, {
+      organizationId: organization.id,
+      kind: "subscription",
+      planCode,
+      method: payment.method,
+      reference: payment.reference,
+      note: payment.note,
+      submittedBy: createdAgent.id,
     });
 
     // 8. Crear token de sesión firmado para acceso inmediato
