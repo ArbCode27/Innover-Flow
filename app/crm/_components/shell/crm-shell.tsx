@@ -29,6 +29,7 @@ import {
   resolveTicketConversationId,
 } from "@/lib/field-tickets";
 import { DashboardView } from "../dashboard/dashboard-view";
+import { UsageView } from "../billing/usage-view";
 import { IncidentsView } from "../incidents/incidents-view";
 import { NotificationsView } from "../notifications/notifications-view";
 import { FranchiseScopeBar } from "./franchise-scope-bar";
@@ -199,6 +200,9 @@ export const CrmShell = () => {
           </div>
         ) : (
           <>
+            {activeView === "usage" && isViewAllowed("usage", auth.agent, auth.organizationRole) ? (
+              <UsageView canManage={auth.organizationRole === "owner" || auth.organizationRole === "admin"} />
+            ) : null}
             {activeView === "dashboard" && isViewAllowed("dashboard", auth.agent, auth.organizationRole) ? (
               <DashboardView
                 organization={auth.organization}

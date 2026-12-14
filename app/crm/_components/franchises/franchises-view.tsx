@@ -34,6 +34,7 @@ import {
   formatFranchiseClaimMessage,
   type FranchiseClaimCounts,
 } from "../../_lib/franchise-claim";
+import { BILLING_PLANS } from "@/lib/billing/plans";
 import type { FranchiseOption, OrganizationRole } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
@@ -52,6 +53,7 @@ type FranchiseDraft = {
   baseUrl: string;
   loginEmail: string;
   loginPassword: string;
+  planCode: string;
 };
 
 type AccessDraft = {
@@ -75,6 +77,7 @@ const emptyDraft = (): FranchiseDraft => ({
   baseUrl: SAE_DEFAULT_URL,
   loginEmail: "",
   loginPassword: "",
+  planCode: "profesional",
 });
 
 const statusLabel = (status: FranchiseOption["status"]) =>
@@ -171,6 +174,7 @@ export const FranchisesView = ({
           name: draft.name,
           saeFranchiseName: draft.saeFranchiseName,
           status: draft.id ? draft.status : undefined,
+          planCode: draft.planCode,
           sae: apiToken && apiConnect
             ? { apiToken, apiConnect, baseUrl: draft.baseUrl.trim() || SAE_DEFAULT_URL }
             : undefined,
@@ -373,6 +377,12 @@ export const FranchisesView = ({
                       <p className={`mt-0.5 text-xs ${CRM_SURFACES.textMuted}`}>
                         SAE {item.saeFranchiseName || "sin nombre"}
                       </p>
+                      <p className={`mt-1 text-xs ${item.alerted100 ? "text-red-600 dark:text-red-300" : CRM_SURFACES.textMuted}`}>
+                        {item.planName || "Sin plan"}
+                        {item.planName
+                          ? ` · ${(item.usedCredits || 0).toLocaleString("es-VE")} / ${(item.includedCredits || 0).toLocaleString("es-VE")}`
+                          : ""}
+                      </p>
                     </TableCell>
                     <TableCell className={`border-l px-5 py-4 text-right ${CRM_SURFACES.border}`}>
                       <span className={`text-base font-semibold tabular-nums ${CRM_SURFACES.textPrimary}`}>
@@ -429,6 +439,7 @@ export const FranchisesView = ({
                                 baseUrl: SAE_DEFAULT_URL,
                                 loginEmail: "",
                                 loginPassword: "",
+                                planCode: item.planCode || "profesional",
                               })
                             }
                           >
@@ -508,6 +519,29 @@ export const FranchisesView = ({
                 value={draft?.name || ""}
                 onChange={(event) => setDraft((current) => current && { ...current, name: event.target.value })}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="franchise-plan">Plan de créditos</Label>
+              <Select
+                value={draft?.planCode || "profesional"}
+                onValueChange={(planCode) =>
+                  setDraft((current) => current && { ...current, planCode })
+                }
+              >
+                <SelectTrigger id="franchise-plan" aria-label="Plan de créditos de la sede">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className={CRM_MENU}>
+                  {BILLING_PLANS.map((plan) => (
+                    <SelectItem key={plan.code} value={plan.code} className={CRM_MENU_ITEM}>
+                      {plan.name} · {plan.credits.toLocaleString("es-VE")} créditos
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
+                El cupo de esta sede es independiente. Si ya hay consumo en el mes, el nuevo cupo aplica desde el mes siguiente.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="franchise-sae-name">Nombre en SAE</Label>
@@ -657,6 +691,15 @@ export const FranchisesView = ({
             <div>
               <dt className={CRM_SURFACES.textMuted}>Pagos en proceso</dt>
               <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>{detail?.pendingPaymentCount || 0}</dd>
+            </div>
+            <div className="col-span-2">
+              <dt className={CRM_SURFACES.textMuted}>Plan y consumo del mes</dt>
+              <dd className={`font-medium ${CRM_SURFACES.textPrimary}`}>
+                {detail?.planName || "Sin plan"}
+                {detail?.planName
+                  ? ` · ${(detail.usedCredits || 0).toLocaleString("es-VE")} / ${(detail.includedCredits || 0).toLocaleString("es-VE")}`
+                  : ""}
+              </dd>
             </div>
             <div className="col-span-2">
               <dt className={CRM_SURFACES.textMuted}>Correo de acceso</dt>

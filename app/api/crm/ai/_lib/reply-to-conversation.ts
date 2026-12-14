@@ -23,6 +23,11 @@ import {
   SAFE_INTERNAL_LEAK_CUSTOMER_REPLY,
 } from "./reply-sanitizer";
 import { persistOutboundMessage } from "@/app/api/crm/_lib/channel-messages";
+import {
+  releaseOrganizationCredits,
+  reserveOrganizationCredits,
+} from "@/app/api/crm/_lib/organization-credits";
+import { classifyCreditInteraction } from "@/lib/billing/plans";
 import { tryHandleTechnicianTurn } from "./technician-turn";
 import {
   claimConversationAiLock,
@@ -208,6 +213,9 @@ export const replyToConversationWithAi = async (
   let effectiveTriggerId = input.triggerMessageId ?? null;
   let lockToken: string | null = null;
   let lockUnsupported = false;
+  let creditHeld = false;
+  let creditSourceKey: string | null = null;
+  let creditOrganizationId: string | null = null;
 
   const closeRun = async (
     status: Parameters<typeof finishAiRun>[2]["status"],
@@ -421,6 +429,79 @@ export const replyToConversationWithAi = async (
       messages: chronological,
     });
 
+    const creditClass = classifyCreditInteraction({
+      mediaType: latestInbound?.media_type,
+      intent,
+    });
+    creditSourceKey = latestInbound?.id ? `message:${latestInbound.id}` : null;
+    creditOrganizationId = activeConversation.organization_id;
+    creditHeld = false;
+
+    const releaseUnusedCredit = async () => {
+      if (!creditHeld || !creditSourceKey) return;
+      creditHeld = false;
+      await releaseOrganizationCredits(supabase, {
+        organizationId: activeConversation.organization_id,
+        sourceKey: creditSourceKey,
+      });
+    };
+
+    if (creditSourceKey) {
+      const reservation = await reserveOrganizationCredits(supabase, {
+        organizationId: activeConversation.organization_id,
+        interaction: creditClass.interaction,
+        credits: creditClass.credits,
+        sourceKey: creditSourceKey,
+        messageId: latestInbound?.id ?? null,
+      });
+
+      if (!reservation.ok) {
+        const notice =
+          reservation.reason === "paused"
+            ? "Se agotaron los créditos de atención automática de este período. Un asesor continuará la conversación."
+            : "La atención automática no está activa en este momento. Un asesor continuará la conversación.";
+        await supabase
+          .from("conversations")
+          .update({ human_mode: true })
+          .eq("id", activeConversation.id);
+        await persistOutboundMessage(supabase, {
+          organizationId: activeConversation.organization_id,
+          conversationId: activeConversation.id,
+          content: notice,
+          senderType: "bot",
+          sentBy: "Bot IA",
+          metadata: {
+            engine: "ai",
+            action: "handoff",
+            reason: reservation.reason,
+            credits_paused: true,
+          },
+        });
+        logAiNoReply("skipped", {
+          ...baseContext,
+          reason: reservation.reason,
+          organizationId: activeConversation.organization_id,
+        });
+        return {
+          ok: true,
+          reason: reservation.reason,
+          action: "handoff" as const,
+        };
+      }
+
+      creditHeld = !reservation.replay;
+      if (reservation.alert80 || reservation.alert100) {
+        console.log(`${LOG_PREFIX} credit_alert`, {
+          ...baseContext,
+          organizationId: activeConversation.organization_id,
+          alert80: reservation.alert80,
+          alert100: reservation.alert100,
+          usedCredits: reservation.usedCredits,
+          includedCredits: reservation.includedCredits,
+        });
+      }
+    }
+
     try {
       const technicianTurn = await tryHandleTechnicianTurn({
         supabase,
@@ -434,6 +515,7 @@ export const replyToConversationWithAi = async (
         recipientPhone: conversation.customer_phone,
       });
       if (technicianTurn.handled) {
+        creditHeld = false;
         console.log(`${LOG_PREFIX} technician_turn`, {
           ...baseContext,
           reason: technicianTurn.reason,
@@ -557,7 +639,11 @@ export const replyToConversationWithAi = async (
 
     if (!forceRun && intent === "human_request") {
       const staleHuman = await skipIfStaleBeforeSend();
-      if (staleHuman) return staleHuman;
+      if (staleHuman) {
+        await releaseUnusedCredit();
+        return staleHuman;
+      }
+      await releaseUnusedCredit();
       console.log(`${LOG_PREFIX} intent_handoff`, {
         ...baseContext,
         intent,
@@ -576,7 +662,11 @@ export const replyToConversationWithAi = async (
 
     if (!forceRun && circuit.open) {
       const staleCircuit = await skipIfStaleBeforeSend();
-      if (staleCircuit) return staleCircuit;
+      if (staleCircuit) {
+        await releaseUnusedCredit();
+        return staleCircuit;
+      }
+      await releaseUnusedCredit();
       console.warn(`${LOG_PREFIX} circuit_open`, {
         ...baseContext,
         intent,
@@ -601,6 +691,8 @@ export const replyToConversationWithAi = async (
       );
       return mapFallbackResult(fallback);
     }
+
+    creditHeld = false;
 
     console.log(`${LOG_PREFIX} generating`, {
       ...baseContext,
@@ -919,6 +1011,13 @@ export const replyToConversationWithAi = async (
       runId: decision.runId,
     };
   } catch (error) {
+    if (creditHeld && creditSourceKey && creditOrganizationId) {
+      creditHeld = false;
+      await releaseOrganizationCredits(supabase, {
+        organizationId: creditOrganizationId,
+        sourceKey: creditSourceKey,
+      });
+    }
     const errorMessage =
       error instanceof Error ? error.message : "unknown_error";
 

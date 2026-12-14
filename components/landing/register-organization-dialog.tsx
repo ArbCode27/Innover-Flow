@@ -32,12 +32,17 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { CRM_STORAGE_KEY } from "@/app/crm/_lib/constants";
+import {
+  PUBLIC_BILLING_PLANS,
+  type PublicBillingPlanCode,
+} from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 
 interface RegisterOrganizationDialogProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   trigger?: React.ReactNode;
+  initialPlan?: PublicBillingPlanCode;
 }
 
 const computePreviewSlug = (name: string): string => {
@@ -54,6 +59,7 @@ export const RegisterOrganizationDialog = ({
   open,
   onOpenChange,
   trigger,
+  initialPlan = "profesional",
 }: RegisterOrganizationDialogProps) => {
   const router = useRouter();
 
@@ -67,6 +73,7 @@ export const RegisterOrganizationDialog = ({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [planCode, setPlanCode] = useState<PublicBillingPlanCode>(initialPlan);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -94,6 +101,10 @@ export const RegisterOrganizationDialog = ({
       setInternalOpen(nextOpen);
     }
   };
+
+  useEffect(() => {
+    if (isOpen) setPlanCode(initialPlan);
+  }, [initialPlan, isOpen]);
 
   const previewSlug = computePreviewSlug(organizationName);
 
@@ -150,6 +161,7 @@ export const RegisterOrganizationDialog = ({
           name: trimmedName,
           email: trimmedEmail,
           password,
+          planCode,
         }),
       });
 
@@ -249,6 +261,43 @@ export const RegisterOrganizationDialog = ({
                 <span className="leading-snug">{errorMessage}</span>
               </div>
             ) : null}
+
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold">
+                Plan a contratar <span className="text-destructive">*</span>
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {PUBLIC_BILLING_PLANS.map((plan) => {
+                  const selected = planCode === plan.code;
+                  return (
+                    <button
+                      key={plan.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setPlanCode(plan.code)}
+                      className={cn(
+                        "rounded-2xl border p-3 text-left transition",
+                        selected
+                          ? "border-blue-600 bg-blue-50 ring-2 ring-blue-600/30 dark:bg-blue-950/40"
+                          : "border-slate-200 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20",
+                      )}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold">{plan.name}</span>
+                        {plan.recommended ? (
+                          <Badge className="bg-blue-600 text-white hover:bg-blue-600">Recomendado</Badge>
+                        ) : null}
+                      </span>
+                      <span className="mt-1 block text-sm font-bold">USD {plan.priceUsd} / mes</span>
+                      <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                        {plan.credits.toLocaleString("es-VE")} créditos
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
 
             {/* Nombre de la Organización */}
             <div className="space-y-1.5">

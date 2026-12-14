@@ -7,6 +7,7 @@ export const CRM_NAV_ITEMS: Array<{
   label: string;
 }> = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "usage", label: "Consumo" },
   { id: "notifications", label: "Monitoreo" },
   { id: "conversations", label: "Conversaciones" },
   { id: "my-conversations", label: "Mis asignadas" },

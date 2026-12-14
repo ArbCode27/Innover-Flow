@@ -1,6 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { transcribeAudioWithGroq } from "@/app/api/crm/ai/_lib/ai-client";
+import {
+  releaseOrganizationCredits,
+  reserveOrganizationCredits,
+} from "@/app/api/crm/_lib/organization-credits";
+import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import {
   AppAuthError,
   getAppTechnicianAuthContext,
@@ -241,6 +246,24 @@ export const POST = async (request: NextRequest) => {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
+    const audioHash = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+    const creditSourceKey = `tech-audio:${session.technicianId}:${audioHash}`;
+    const reservation = await reserveOrganizationCredits(getSupabaseAdmin(), {
+      organizationId: session.organizationId,
+      interaction: "audio",
+      credits: 1,
+      sourceKey: creditSourceKey,
+    });
+    if (!reservation.ok) {
+      throw new AppApiError(
+        APP_ERROR_CODES.VALIDATION_ERROR,
+        reservation.reason === "paused"
+          ? "Esta sede agotó los créditos de IA de este mes. Escribe la observación."
+          : "Esta sede no tiene un plan de IA activo. Escribe la observación.",
+        402,
+      );
+    }
+
     console.log(`${LOG_PREFIX} whisper_start`, {
       requestId,
       mimeType: mimeType || "audio/m4a",
@@ -256,6 +279,12 @@ export const POST = async (request: NextRequest) => {
     });
 
     if (transcript === null) {
+      if (!reservation.replay) {
+        await releaseOrganizationCredits(getSupabaseAdmin(), {
+          organizationId: session.organizationId,
+          sourceKey: creditSourceKey,
+        });
+      }
       console.warn(`${LOG_PREFIX} whisper_failed`, {
         requestId,
         mimeType: mimeType || "audio/m4a",

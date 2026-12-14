@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ShinyText } from "@/components/react-bits/shiny-text";
 import { RegisterOrganizationDialog } from "@/components/landing/register-organization-dialog";
+import { PUBLIC_BILLING_PLANS, type PublicBillingPlanCode } from "@/lib/billing/plans";
 
 interface FeatureCardItem {
   id: string;
@@ -81,7 +82,7 @@ const FEATURE_ITEMS: FeatureCardItem[] = [
 ];
 
 interface HeaderProps {
-  onOpenRegister: () => void;
+  onOpenRegister: (planCode?: PublicBillingPlanCode) => void;
 }
 
 const LandingHeader = ({ onOpenRegister }: HeaderProps) => {
@@ -126,7 +127,7 @@ const LandingHeader = ({ onOpenRegister }: HeaderProps) => {
             </Button>
           </Link>
           <Button
-            onClick={onOpenRegister}
+            onClick={() => onOpenRegister()}
             size="sm"
             className="rounded-xl bg-blue-600 font-semibold text-white shadow-md shadow-blue-600/30 transition-all hover:bg-blue-700 hover:text-white hover:shadow-lg active:scale-[0.98]"
           >
@@ -252,7 +253,7 @@ const CrmInteractivePreview = () => {
 };
 
 interface HeroProps {
-  onOpenRegister: () => void;
+  onOpenRegister: (planCode?: PublicBillingPlanCode) => void;
 }
 
 const LandingHero = ({ onOpenRegister }: HeroProps) => {
@@ -291,7 +292,7 @@ const LandingHero = ({ onOpenRegister }: HeroProps) => {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
           <Button
             size="lg"
-            onClick={onOpenRegister}
+            onClick={() => onOpenRegister()}
             className="rounded-2xl bg-blue-600 px-8 py-6 text-base font-bold text-white shadow-xl shadow-blue-600/30 transition-all hover:bg-blue-700 hover:text-white hover:shadow-2xl hover:shadow-blue-600/40 active:scale-[0.98]"
           >
             <Building2 className="mr-2 size-5" />
@@ -320,6 +321,74 @@ const LandingHero = ({ onOpenRegister }: HeroProps) => {
       </div>
 
       <CrmInteractivePreview />
+    </section>
+  );
+};
+
+const LandingPlans = ({
+  onOpenRegister,
+}: {
+  onOpenRegister: (planCode: PublicBillingPlanCode) => void;
+}) => {
+  return (
+    <section id="planes" className="px-4 py-24 sm:px-8">
+      <div className="mx-auto max-w-5xl">
+        <div className="text-center">
+          <Badge
+            variant="outline"
+            className="rounded-xl border-blue-500/30 bg-blue-500/10 px-3 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400"
+          >
+            Planes
+          </Badge>
+          <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+            Créditos de IA para tu operación
+          </h2>
+          <p className="mx-auto mt-3 max-w-2xl text-slate-500 dark:text-slate-400">
+            Cada organización y cada sede consumen su propio plan. El API de WhatsApp
+            lo paga la empresa directo a Meta y no está incluido en esta cuota.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-6 md:grid-cols-2">
+          {PUBLIC_BILLING_PLANS.map((plan) => (
+            <Card
+              key={plan.code}
+              className={`rounded-3xl border bg-white/80 p-6 shadow-sm dark:bg-white/[0.04] ${
+                plan.recommended
+                  ? "border-blue-500/50 shadow-lg shadow-blue-500/10"
+                  : "border-slate-200/70 dark:border-white/10"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-xl font-bold">{plan.name}</CardTitle>
+                {plan.recommended ? (
+                  <Badge className="bg-blue-600 text-white hover:bg-blue-600">Recomendado</Badge>
+                ) : null}
+              </div>
+              <p className="mt-4 text-4xl font-extrabold tracking-tight">
+                USD {plan.priceUsd}
+                <span className="text-base font-medium text-slate-500"> / mes</span>
+              </p>
+              <ul className="mt-6 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+                <li>{plan.credits.toLocaleString("es-VE")} créditos de IA al mes</li>
+                <li>~{plan.approxMessages.toLocaleString("es-VE")} mensajes con la mezcla habitual</li>
+                <li>~{plan.messagesPerClient} mensajes por cliente al mes, en una cartera de 6.000</li>
+                <li>Excedente USD {plan.overagePerThousandUsd.toFixed(2).replace(".", ",")} por cada 1.000 créditos</li>
+                <li>Alertas al 80 % y al 100 %</li>
+                <li>Soporte {plan.support.toLowerCase()}</li>
+              </ul>
+              <Button
+                type="button"
+                size="lg"
+                onClick={() => onOpenRegister(plan.code)}
+                className="mt-8 w-full rounded-2xl bg-blue-600 text-white hover:bg-blue-700"
+              >
+                Contratar {plan.name}
+                <ArrowRight className="ml-2 size-4" />
+              </Button>
+            </Card>
+          ))}
+        </div>
+      </div>
     </section>
   );
 };
@@ -383,10 +452,14 @@ const LandingFeatures = () => {
 };
 
 interface FooterProps {
-  onOpenRegister: () => void;
+  onOpenRegister: (planCode?: PublicBillingPlanCode) => void;
 }
 
-const LandingCallToAction = ({ onOpenRegister }: { onOpenRegister: () => void }) => {
+const LandingCallToAction = ({
+  onOpenRegister,
+}: {
+  onOpenRegister: (planCode?: PublicBillingPlanCode) => void;
+}) => {
   return (
     <section className="px-4 py-20 sm:px-8">
       <div className="relative mx-auto max-w-5xl overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-blue-50/30 to-indigo-50/50 p-8 shadow-2xl sm:p-14 dark:border-white/10 dark:from-[#151221] dark:via-[#120f18] dark:to-blue-950/20">
@@ -409,7 +482,7 @@ const LandingCallToAction = ({ onOpenRegister }: { onOpenRegister: () => void })
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Button
               size="lg"
-              onClick={onOpenRegister}
+              onClick={() => onOpenRegister()}
               className="rounded-2xl bg-blue-600 px-8 py-6 text-base font-bold text-white shadow-xl shadow-blue-600/30 transition-all hover:bg-blue-700 hover:text-white hover:shadow-2xl hover:shadow-blue-600/40 active:scale-[0.98]"
             >
               <Building2 className="mr-2 size-5" />
@@ -449,7 +522,7 @@ const LandingFooter = ({ onOpenRegister }: FooterProps) => {
         <div className="flex items-center gap-6 text-xs text-slate-500 dark:text-slate-400">
           <button
             type="button"
-            onClick={onOpenRegister}
+            onClick={() => onOpenRegister()}
             className="cursor-pointer font-medium transition-colors hover:text-blue-600 dark:hover:text-blue-400"
           >
             Registrar Organización
@@ -474,8 +547,10 @@ const LandingFooter = ({ onOpenRegister }: FooterProps) => {
 
 const LandingPage = () => {
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<PublicBillingPlanCode>("profesional");
 
-  const handleOpenRegister = () => {
+  const handleOpenRegister = (planCode?: PublicBillingPlanCode) => {
+    setSelectedPlan(planCode || "profesional");
     setIsRegisterOpen(true);
   };
 
@@ -485,6 +560,7 @@ const LandingPage = () => {
       <main>
         <LandingHero onOpenRegister={handleOpenRegister} />
         <LandingFeatures />
+        <LandingPlans onOpenRegister={handleOpenRegister} />
         <LandingCallToAction onOpenRegister={handleOpenRegister} />
       </main>
       <LandingFooter onOpenRegister={handleOpenRegister} />
@@ -492,6 +568,7 @@ const LandingPage = () => {
       <RegisterOrganizationDialog
         open={isRegisterOpen}
         onOpenChange={setIsRegisterOpen}
+        initialPlan={selectedPlan}
       />
     </div>
   );

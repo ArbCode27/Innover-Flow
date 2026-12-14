@@ -118,10 +118,10 @@ export const useCrmAuth = () => {
     }
   };
 
-  const createOrganization = async (name: string, slug?: string) => {
+  const createOrganization = async (name: string, planCode: string, slug?: string) => {
     setIsSubmitting(true);
     try {
-      const createdOrg = await crmService.createOrganization(name, slug);
+      const createdOrg = await crmService.createOrganization(name, planCode, slug);
       toast.success(`Organización "${createdOrg.name}" creada con éxito`);
       window.location.reload();
       return createdOrg;

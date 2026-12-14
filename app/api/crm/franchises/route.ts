@@ -21,6 +21,11 @@ import { claimFranchiseClients } from "../_lib/claim-franchise-clients";
 import { syncOrganizationSaeAccounts } from "../_lib/sae-accounts";
 import { serializeSaeSecret, verifySae } from "../_lib/sae-api";
 import { getSupabaseAdmin } from "../_lib/supabase-admin";
+import {
+  assignOrganizationPlan,
+  readFranchiseCreditUsage,
+} from "../_lib/organization-credits";
+import { isBillingPlanCode } from "@/lib/billing/plans";
 
 const SAE_DEFAULT_URL = "https://apiservice.saeplus.com";
 
@@ -46,6 +51,11 @@ const franchiseSchema = z.object({
   status: z.enum(["active", "suspended"]).optional(),
   sae: saeCredentialsSchema.optional(),
   login: loginSchema.optional(),
+  planCode: z
+    .string()
+    .trim()
+    .refine(isBillingPlanCode, "Elige un plan para esta sede")
+    .optional(),
 });
 
 const deleteSchema = z.object({
@@ -178,21 +188,40 @@ export const GET = async (request: NextRequest) => {
       ]),
     );
 
+    let usageById = new Map<string, Awaited<ReturnType<typeof readFranchiseCreditUsage>>[number]>();
+    try {
+      const usage = await readFranchiseCreditUsage(supabase, ids);
+      usageById = new Map(usage.map((item) => [item.organizationId, item]));
+    } catch (usageError) {
+      console.error("[CRM_FRANCHISES] usage_unavailable", usageError);
+    }
+
     return NextResponse.json({
       ok: true,
       schemaReady: scope.schemaReady,
       isRoot: scope.isRoot,
       isFranchise: scope.isFranchise,
       saeFranchiseName: scope.saeFranchiseName,
-      franchises: scope.franchises.map((item) => ({
-        ...item,
-        status: statusById.get(item.id) || "active",
-        clientCount: clientCounts.get(item.id) || 0,
-        openConversationCount: conversationCounts.get(item.id) || 0,
-        pendingPaymentCount: paymentCounts.get(item.id) || 0,
-        saeConnected: saeById.get(item.id) || false,
-        loginEmail: logins.get(item.id)?.email || null,
-      })),
+      franchises: scope.franchises.map((item) => {
+        const usage = usageById.get(item.id);
+        return {
+          ...item,
+          status: statusById.get(item.id) || "active",
+          clientCount: clientCounts.get(item.id) || 0,
+          openConversationCount: conversationCounts.get(item.id) || 0,
+          pendingPaymentCount: paymentCounts.get(item.id) || 0,
+          saeConnected: saeById.get(item.id) || false,
+          loginEmail: logins.get(item.id)?.email || null,
+          planCode: usage?.planCode || null,
+          planName: usage?.planName || null,
+          includedCredits: usage?.includedCredits || 0,
+          usedCredits: usage?.usedCredits || 0,
+          remainingCredits: usage?.remainingCredits || 0,
+          overageCredits: usage?.overageCredits || 0,
+          alerted80: usage?.alerted80 || false,
+          alerted100: usage?.alerted100 || false,
+        };
+      }),
       readOrganizationIds: scope.readOrganizationIds,
     });
   } catch (error) {
@@ -438,6 +467,12 @@ export const POST = async (request: NextRequest) => {
         { status: 400 },
       );
     }
+    if (!parsed.data.planCode) {
+      return NextResponse.json(
+        { ok: false, error: "Elige el plan de créditos de esta sede" },
+        { status: 400 },
+      );
+    }
 
     const supabase = getSupabaseAdmin();
     const parent = await supabase
@@ -495,6 +530,11 @@ export const POST = async (request: NextRequest) => {
     }
 
     await seedDefaultOrganizationData(supabase, created.id, context.agentId);
+    await assignOrganizationPlan(supabase, {
+      organizationId: created.id,
+      planCode: parsed.data.planCode,
+      assignedBy: context.agentId,
+    });
     try {
       await connectFranchiseSae(supabase, created.id, context.agentId, parsed.data.sae);
       await ensureFranchiseLogin(supabase, context.organizationId, created, parsed.data.login);
@@ -552,6 +592,13 @@ export const PATCH = async (request: NextRequest) => {
         { ok: false, error: "Esa franquicia no pertenece a esta organización" },
         { status: 404 },
       );
+    }
+    if (parsed.data.planCode) {
+      await assignOrganizationPlan(supabase, {
+        organizationId: parsed.data.id,
+        planCode: parsed.data.planCode,
+        assignedBy: context.agentId,
+      });
     }
     if (parsed.data.sae) {
       await connectFranchiseSae(supabase, data.id, context.agentId, parsed.data.sae);

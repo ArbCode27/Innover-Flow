@@ -11,6 +11,8 @@ import {
   generateUniqueSlug,
   seedDefaultOrganizationData,
 } from "../../_lib/organization-seed";
+import { assignOrganizationPlan } from "../../_lib/organization-credits";
+import { isPublicBillingPlanCode } from "@/lib/billing/plans";
 import type { Agent } from "@/app/crm/_lib/types";
 
 const registerSchema = z.object({
@@ -33,6 +35,10 @@ const registerSchema = z.object({
     .string()
     .min(6, "La contraseña debe tener al menos 6 caracteres")
     .max(100, "La contraseña es muy larga"),
+  planCode: z
+    .string()
+    .trim()
+    .refine(isPublicBillingPlanCode, "Elige el plan Profesional o Empresarial"),
 });
 
 export const POST = async (request: NextRequest) => {
@@ -47,7 +53,7 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const { organizationName, name, email, password } = payload.data;
+    const { organizationName, name, email, password, planCode } = payload.data;
     const supabase = getSupabaseAdmin();
 
     // 1. Verificar si el correo ya está registrado en la tabla de asesores
@@ -213,6 +219,12 @@ export const POST = async (request: NextRequest) => {
 
     // 7. Siembra de datos semilla para la nueva empresa (ajustes, etiquetas operativas, respuestas rápidas)
     await seedDefaultOrganizationData(supabase, organization.id, createdAgent.id);
+    await assignOrganizationPlan(supabase, {
+      organizationId: organization.id,
+      planCode,
+      assignedBy: createdAgent.id,
+      publicOnly: true,
+    });
 
     // 8. Crear token de sesión firmado para acceso inmediato
     const sessionToken = await createSignedSessionToken(

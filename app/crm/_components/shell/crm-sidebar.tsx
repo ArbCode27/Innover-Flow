@@ -8,6 +8,7 @@ import {
   Building2,
   Check,
   ChartNoAxesCombined,
+  Gauge,
   HardHat,
   Headphones,
   History,
@@ -45,6 +46,7 @@ import { Label } from "@/components/ui/label";
 import { CrmButton } from "../shared/crm-button";
 import { CRM_MENU, CRM_MENU_ITEM, CRM_PANEL, CRM_SURFACES } from "../../_lib/crm-theme";
 import { CRM_NAV_ITEMS } from "../../_lib/constants";
+import { PUBLIC_BILLING_PLANS } from "@/lib/billing/plans";
 import {
   getFilteredNavItems,
   getMobilePrimaryNavItems,
@@ -72,11 +74,16 @@ interface CrmSidebarProps {
   onToggleStatus: () => void;
   onLogout: () => void;
   onSwitchOrganization: (organizationId: string) => Promise<void>;
-  onCreateOrganization?: (name: string, slug?: string) => Promise<Organization | unknown>;
+  onCreateOrganization?: (
+    name: string,
+    planCode: string,
+    slug?: string,
+  ) => Promise<Organization | unknown>;
 }
 
 const icons = {
   dashboard: ChartNoAxesCombined,
+  usage: Gauge,
   conversations: Headphones,
   "my-conversations": Inbox,
   history: History,
@@ -124,6 +131,7 @@ export const CrmSidebar = ({
   }, [agent, organization?.parent_organization_id, organizationRole]);
   const [isCreateOrgOpen, setIsCreateOrgOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
+  const [newOrgPlan, setNewOrgPlan] = useState("profesional");
   const [isCreatingOrg, setIsCreatingOrg] = useState(false);
   const [createError, setCreateError] = useState("");
 
@@ -145,7 +153,7 @@ export const CrmSidebar = ({
     setIsCreatingOrg(true);
     setCreateError("");
     try {
-      await onCreateOrganization(newOrgName.trim());
+      await onCreateOrganization(newOrgName.trim(), newOrgPlan);
       setIsCreateOrgOpen(false);
     } catch (err) {
       setCreateError(
@@ -302,6 +310,25 @@ export const CrmSidebar = ({
                 disabled={isCreatingOrg}
                 className={`${CRM_SURFACES.border} ${CRM_SURFACES.input} ${CRM_SURFACES.textPrimary}`}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-org-plan" className="text-xs font-medium">
+                Plan de créditos
+              </Label>
+              <select
+                id="new-org-plan"
+                value={newOrgPlan}
+                onChange={(event) => setNewOrgPlan(event.target.value)}
+                disabled={isCreatingOrg}
+                className={`h-10 w-full rounded-md border px-3 text-sm ${CRM_SURFACES.border} ${CRM_SURFACES.input} ${CRM_SURFACES.textPrimary}`}
+              >
+                {PUBLIC_BILLING_PLANS.map((plan) => (
+                  <option key={plan.code} value={plan.code}>
+                    {plan.name} · USD {plan.priceUsd} · {plan.credits.toLocaleString("es-VE")} créditos
+                  </option>
+                ))}
+              </select>
             </div>
 
             {createError ? (

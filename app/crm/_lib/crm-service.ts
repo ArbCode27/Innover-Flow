@@ -112,11 +112,15 @@ export const crmService = {
     return data as { agent: Agent; organization: Organization };
   },
 
-  async createOrganization(name: string, slug?: string): Promise<Organization> {
+  async createOrganization(
+    name: string,
+    planCode: string,
+    slug?: string,
+  ): Promise<Organization> {
     const res = await fetch("/api/crm/organizations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, slug }),
+      body: JSON.stringify({ name, slug, planCode }),
     });
 
     const data = await res.json();

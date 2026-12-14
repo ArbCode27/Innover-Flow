@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import {
   Activity,
+  Gauge,
   Bot,
   HardHat,
   MessageSquareQuote,
@@ -31,6 +32,7 @@ interface CrmMobileSettingsMenuProps {
 }
 
 const SETTINGS_ITEMS: Array<{ id: CrmView; label: string; icon: typeof Users }> = [
+  { id: "usage", label: "Consumo", icon: Gauge },
   { id: "clients", label: "Clientes", icon: Users },
   { id: "franchises", label: "Franquicias", icon: Store },
   { id: "payments", label: "Pagos", icon: Wallet },

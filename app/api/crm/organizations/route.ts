@@ -14,6 +14,8 @@ import {
   generateUniqueSlug,
   seedDefaultOrganizationData,
 } from "../_lib/organization-seed";
+import { assignOrganizationPlan } from "../_lib/organization-credits";
+import { isPublicBillingPlanCode } from "@/lib/billing/plans";
 
 const createSchema = z.object({
   name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres").max(120),
@@ -24,6 +26,10 @@ const createSchema = z.object({
     .max(80)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Formato de slug inválido")
     .optional(),
+  planCode: z
+    .string()
+    .trim()
+    .refine(isPublicBillingPlanCode, "Elige el plan Profesional o Empresarial"),
 });
 
 const switchSchema = z.object({
@@ -115,6 +121,12 @@ export const POST = async (request: NextRequest) => {
       organization.id,
       context.agentId,
     );
+    await assignOrganizationPlan(supabase, {
+      organizationId: organization.id,
+      planCode: payload.data.planCode,
+      assignedBy: context.agentId,
+      publicOnly: true,
+    });
 
     // Conmutar automáticamente el agente a su nueva organización
     await supabase

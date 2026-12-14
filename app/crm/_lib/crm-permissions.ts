@@ -47,6 +47,7 @@ export const getAllowedViews = (
   if (isCrmAdmin(agent, organizationRole)) {
     return [
       "dashboard",
+      "usage",
       "incidents",
       "conversations",
       "my-conversations",

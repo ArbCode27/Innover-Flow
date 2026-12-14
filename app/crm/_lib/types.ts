@@ -41,6 +41,14 @@ export interface FranchiseOption {
   pendingPaymentCount?: number;
   saeConnected?: boolean;
   loginEmail?: string | null;
+  planCode?: string | null;
+  planName?: string | null;
+  includedCredits?: number;
+  usedCredits?: number;
+  remainingCredits?: number;
+  overageCredits?: number;
+  alerted80?: boolean;
+  alerted100?: boolean;
 }
 
 export interface OrganizationReadScope {
@@ -89,6 +97,7 @@ export type TicketStatus = "Abierto" | "En proceso" | "Resuelto";
 
 export type CrmView =
   | "dashboard"
+  | "usage"
   | "conversations"
   | "my-conversations"
   | "history"
