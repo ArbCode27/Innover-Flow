@@ -11,7 +11,6 @@ import {
   MessageSquare,
   Receipt,
   Smartphone,
-  Sparkles,
   TrendingUp,
   Wrench,
 } from "lucide-react";
@@ -19,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ShinyText } from "@/components/react-bits/shiny-text";
-import { PUBLIC_BILLING_PLANS, type PublicBillingPlanCode } from "@/lib/billing/plans";
+import { BrandLogo } from "@/components/brand-logo";
+import { PublicPlanCards } from "@/components/billing/public-plan-cards";
+import { type PublicBillingPlanCode } from "@/lib/billing/plans";
 
 interface FeatureCardItem {
   id: string;
@@ -88,17 +89,9 @@ const LandingHeader = ({ onOpenRegister }: HeaderProps) => {
   return (
     <header className="fixed inset-x-0 top-0 z-50 px-4 py-4 sm:px-8">
       <div className="mx-auto flex max-w-7xl items-center justify-between rounded-2xl border border-slate-200/80 bg-white/90 p-3 shadow-md backdrop-blur-xl dark:border-white/10 dark:bg-[#120f18]/90">
-        <div className="flex items-center gap-3 pl-2">
-          <div className="flex size-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25">
-            <Sparkles className="size-5" />
-          </div>
-          <div className="flex flex-col text-left">
-            <span className="text-base font-bold tracking-tight">Innover Flow</span>
-            <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-              CRM & Telecom Suite
-            </span>
-          </div>
-        </div>
+        <Link href="/" aria-label="Innover" className="pl-1">
+          <BrandLogo className="h-10" />
+        </Link>
 
         <nav aria-label="Navegación principal" className="hidden items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300 md:flex">
           <a href="#modulos" className="transition-colors hover:text-blue-600 dark:hover:text-blue-400">
@@ -347,45 +340,11 @@ const LandingPlans = ({
             lo paga la empresa directo a Meta y no está incluido en esta cuota.
           </p>
         </div>
-        <div className="mt-12 grid gap-6 md:grid-cols-2">
-          {PUBLIC_BILLING_PLANS.map((plan) => (
-            <Card
-              key={plan.code}
-              className={`rounded-3xl border bg-white/80 p-6 shadow-sm dark:bg-white/[0.04] ${
-                plan.recommended
-                  ? "border-blue-500/50 shadow-lg shadow-blue-500/10"
-                  : "border-slate-200/70 dark:border-white/10"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-xl font-bold">{plan.name}</CardTitle>
-                {plan.recommended ? (
-                  <Badge className="bg-blue-600 text-white hover:bg-blue-600">Recomendado</Badge>
-                ) : null}
-              </div>
-              <p className="mt-4 text-4xl font-extrabold tracking-tight">
-                USD {plan.priceUsd}
-                <span className="text-base font-medium text-slate-500"> / mes</span>
-              </p>
-              <ul className="mt-6 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-                <li>{plan.credits.toLocaleString("es-VE")} créditos de IA al mes</li>
-                <li>~{plan.approxMessages.toLocaleString("es-VE")} mensajes con la mezcla habitual</li>
-                <li>~{plan.messagesPerClient} mensajes por cliente al mes, en una cartera de 6.000</li>
-                <li>Excedente USD {plan.overagePerThousandUsd.toFixed(2).replace(".", ",")} por cada 1.000 créditos</li>
-                <li>Alertas al 80 % y al 100 %</li>
-                <li>Soporte {plan.support.toLowerCase()}</li>
-              </ul>
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => onOpenRegister(plan.code)}
-                className="mt-8 w-full rounded-2xl bg-blue-600 text-white hover:bg-blue-700"
-              >
-                Contratar {plan.name}
-                <ArrowRight className="ml-2 size-4" />
-              </Button>
-            </Card>
-          ))}
+        <div className="mt-12">
+          <PublicPlanCards
+            onChoose={onOpenRegister}
+            chooseLabel={(plan) => `Contratar ${plan.name}`}
+          />
         </div>
       </div>
     </section>

@@ -18,7 +18,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  Sparkles,
   User,
 } from "lucide-react";
 import {
@@ -38,6 +37,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { PublicPlanCards } from "@/components/billing/public-plan-cards";
+import { BrandLogo } from "@/components/brand-logo";
 import { PUBLIC_BILLING_PLANS, type PublicBillingPlanCode } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 
@@ -467,12 +468,10 @@ export const RegistroWizard = () => {
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-6 dark:border-white/10">
           <button type="button" className="flex min-w-0 items-center gap-3 text-left" onClick={() => requestLeave("/")}>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25">
-              <Sparkles className="size-5" />
-            </span>
-            <span className="min-w-0">
+            <BrandLogo className="h-10" />
+            <span className="hidden min-w-0 border-l border-slate-200 pl-3 sm:block dark:border-white/10">
               <span className="block truncate text-sm font-bold tracking-tight text-slate-900 dark:text-white">{brandName}</span>
-              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Innover Flow</span>
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Registro</span>
             </span>
           </button>
           <Button type="button" variant="outline" size="sm" className="rounded-xl" onClick={() => requestLeave("/crm")}>
@@ -862,54 +861,19 @@ export const RegistroWizard = () => {
                 ) : null}
 
                 {step === 2 ? (
-                  <Card className="gap-0 rounded-2xl border-slate-200/80 bg-white py-0 shadow-sm dark:border-white/10 dark:bg-[#16141f]">
-                    <CardHeader className="px-5 pt-5 pb-0 sm:px-6">
-                      <CardTitle className="text-base text-slate-900 dark:text-white">Elige un plan</CardTitle>
-                      <CardDescription>El API de WhatsApp se paga directo a Meta y no está incluido en esta cuota.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="px-5 py-5 sm:px-6">
-                      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Plan">
-                        {PUBLIC_BILLING_PLANS.map((plan) => {
-                          const selected = planCode === plan.code;
-                          return (
-                            <button
-                              key={plan.code}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              onClick={() => setPlanCode(plan.code)}
-                              className={cn(
-                                "rounded-2xl border p-4 text-left transition",
-                                selected
-                                  ? "border-blue-600 bg-blue-50 ring-2 ring-blue-600/25 dark:bg-blue-500/10"
-                                  : "border-slate-200 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-transparent dark:hover:border-white/20",
-                              )}
-                            >
-                              <span className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-slate-900 dark:text-white">{plan.name}</span>
-                                {plan.recommended ? (
-                                  <Badge className="bg-blue-600 text-white hover:bg-blue-600">Recomendado</Badge>
-                                ) : (
-                                  <span className={cn("flex size-4 items-center justify-center rounded-full border", selected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-white/20")}>
-                                    {selected ? <Check className="size-3" /> : null}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="mt-3 block text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                                USD {plan.priceUsd}
-                                <span className="text-sm font-medium text-slate-500"> / mes</span>
-                              </span>
-                              <ul className="mt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
-                                <li>{plan.credits.toLocaleString("es-VE")} créditos de IA</li>
-                                <li>~{plan.approxMessages.toLocaleString("es-VE")} mensajes con la mezcla habitual</li>
-                                <li>Soporte {plan.support.toLowerCase()}</li>
-                              </ul>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <section className="space-y-4" aria-label="Plan">
+                    <div>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white">Elige un plan</h3>
+                      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                        El API de WhatsApp se paga directo a Meta y no está incluido en esta cuota.
+                      </p>
+                    </div>
+                    <PublicPlanCards
+                      selectedCode={planCode}
+                      onChoose={setPlanCode}
+                      chooseLabel={(_plan, selected) => (selected ? "Plan seleccionado" : "Elegir este plan")}
+                    />
+                  </section>
                 ) : null}
 
                 {step === 3 ? (
