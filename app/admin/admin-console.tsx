@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Building2, Gauge, Landmark, RefreshCw, ScrollText, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { BrandLogo } from "@/components/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
   TableBody,
@@ -26,6 +29,7 @@ import {
   platformPaymentMethodLabel,
   subscriptionStatusLabel,
 } from "@/lib/billing/plans";
+import { cn } from "@/lib/utils";
 import { ApplicationsPanel, type OrganizationApplicationRow } from "./applications-panel";
 import { PaymentMethodsPanel, type PlatformPaymentMethodRow } from "./payment-methods-panel";
 
@@ -102,6 +106,29 @@ const formatWhen = (value: string) => {
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("es-VE", { dateStyle: "medium", timeStyle: "short" });
 };
+
+const statusTone = (status: string | null | undefined) => {
+  if (status === "active" || status === "approved") {
+    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  }
+  if (status === "in_review" || status === "submitted" || status === "pending_payment" || status === "processing") {
+    return "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200";
+  }
+  if (status === "rejected" || status === "suspended") {
+    return "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300";
+  }
+  return "border-slate-200 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300";
+};
+
+const StatusBadge = ({ status }: { status: string | null | undefined }) => (
+  <Badge variant="outline" className={cn("rounded-full", statusTone(status))}>
+    {subscriptionStatusLabel(status)}
+  </Badge>
+);
+
+const panelClassName = "overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#16141f]";
+
+const primaryButtonClassName = "rounded-xl bg-blue-600 text-white hover:bg-blue-700";
 
 export const AdminConsole = () => {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -203,36 +230,71 @@ export const AdminConsole = () => {
     }
   };
 
+  const tabs: { id: ConsoleTab; label: string; count?: number }[] = [
+    { id: "applications", label: "Registros", count: overview?.totals.pendingApplications },
+    { id: "payments", label: "Pagos", count: overview?.totals.pendingPayments },
+    { id: "organizations", label: "Organizaciones", count: overview?.totals.organizations },
+    { id: "requests", label: "Sedes", count: overview?.totals.pendingSedes },
+    { id: "methods", label: "Métodos de pago", count: overview?.paymentMethods.length },
+  ];
+
+  const stats: { id: ConsoleTab; label: string; value: string; hint: string; icon: typeof Building2 }[] = overview
+    ? [
+        { id: "organizations", label: "Organizaciones", value: formatCount(overview.totals.organizations), hint: "Cuentas de la plataforma", icon: Building2 },
+        { id: "applications", label: "Registros por aprobar", value: formatCount(overview.totals.pendingApplications), hint: "Solicitudes nuevas", icon: ScrollText },
+        { id: "payments", label: "Pagos por revisar", value: formatCount(overview.totals.pendingPayments), hint: "Comprobantes en cola", icon: Wallet },
+        { id: "requests", label: "Sedes por aprobar", value: formatCount(overview.totals.pendingSedes), hint: "Altas de franquicia", icon: Landmark },
+        { id: "organizations", label: "Créditos del mes", value: formatCount(overview.totals.creditsUsed), hint: "Suma de todas las organizaciones", icon: Gauge },
+      ]
+    : [];
+
   return (
-    <main className="min-h-svh bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 md:px-6">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted-foreground">Innover</p>
-            <h1 className="text-2xl font-semibold tracking-tight">Consola de la plataforma</h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Organizaciones, consumo de créditos y pagos del plan. Los pagos de los abonados del ISP siguen en el CRM de cada empresa.
-            </p>
+    <main className="min-h-svh bg-[#eef0f4] px-3 py-3 text-foreground sm:px-6 sm:py-6 dark:bg-[#09080d]">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+        <header className="flex flex-col gap-4 rounded-[28px] border border-slate-200/80 bg-white px-4 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-white/10 dark:bg-[#120f18]">
+          <div className="flex min-w-0 items-center gap-4">
+            <BrandLogo className="h-9 shrink-0" />
+            <div className="min-w-0 border-l border-slate-200 pl-4 dark:border-white/10">
+              <h1 className="text-lg font-semibold tracking-tight text-slate-900 sm:text-xl dark:text-white">Consola de la plataforma</h1>
+              <p className="mt-0.5 max-w-xl text-sm text-slate-500 dark:text-slate-400">
+                Organizaciones, créditos y pagos del plan. Los pagos de los abonados siguen en el CRM de cada empresa.
+              </p>
+            </div>
           </div>
-          <Button variant="outline" asChild>
-            <Link href="/crm">Volver al CRM</Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" className="rounded-xl" onClick={() => void loadOverview()} disabled={isLoading}>
+              <RefreshCw className={cn("size-4", isLoading && "animate-spin")} />
+              Actualizar
+            </Button>
+            <Button variant="outline" size="sm" className="rounded-xl" asChild>
+              <Link href="/crm">Volver al CRM</Link>
+            </Button>
+          </div>
         </header>
 
-        {isLoading ? <p className="text-sm text-muted-foreground">Cargando consola…</p> : null}
+        {isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-busy="true" aria-label="Cargando consola">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="h-28 animate-pulse rounded-2xl bg-white dark:bg-[#16141f]" />
+            ))}
+          </div>
+        ) : null}
 
         {!isLoading && forbidden ? (
-          <section className="rounded-2xl border border-border p-6" role="alert">
-            <h2 className="text-lg font-semibold">Sin acceso</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+          <section className={cn(panelClassName, "p-6")} role="alert">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Sin acceso</h2>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{error}</p>
+            <Button variant="outline" size="sm" className="mt-4 rounded-xl" asChild>
+              <Link href="/crm">Ir al CRM</Link>
+            </Button>
           </section>
         ) : null}
 
         {!isLoading && !forbidden && error ? (
-          <section className="rounded-2xl border border-border p-6" role="alert">
-            <h2 className="text-lg font-semibold">No se pudo cargar</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-            <Button type="button" className="mt-4" variant="outline" onClick={() => void loadOverview()}>
+          <section className={cn(panelClassName, "p-6")} role="alert">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">No se pudo cargar</h2>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{error}</p>
+            <Button type="button" className={cn("mt-4", primaryButtonClassName)} onClick={() => void loadOverview()}>
               Reintentar
             </Button>
           </section>
@@ -240,50 +302,76 @@ export const AdminConsole = () => {
 
         {overview ? (
           <>
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Resumen">
-              <article className="rounded-2xl border border-border p-4">
-                <p className="text-sm text-muted-foreground">Organizaciones</p>
-                <p className="mt-2 text-2xl font-semibold">{formatCount(overview.totals.organizations)}</p>
-              </article>
-              <article className="rounded-2xl border border-border p-4">
-                <p className="text-sm text-muted-foreground">Registros por aprobar</p>
-                <p className="mt-2 text-2xl font-semibold">{formatCount(overview.totals.pendingApplications)}</p>
-              </article>
-              <article className="rounded-2xl border border-border p-4">
-                <p className="text-sm text-muted-foreground">Sedes por aprobar</p>
-                <p className="mt-2 text-2xl font-semibold">{formatCount(overview.totals.pendingSedes)}</p>
-              </article>
-              <article className="rounded-2xl border border-border p-4">
-                <p className="text-sm text-muted-foreground">Créditos usados este mes</p>
-                <p className="mt-2 text-2xl font-semibold">{formatCount(overview.totals.creditsUsed)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Suma por organización. Cada cupo sigue siendo independiente.</p>
-              </article>
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumen">
+              {stats.map((item) => {
+                const Icon = item.icon;
+                const interactive = item.label !== "Créditos del mes";
+                const selected = interactive && tab === item.id;
+                const cardClassName = cn(
+                  "rounded-2xl border bg-white p-4 text-left shadow-sm dark:bg-[#16141f]",
+                  interactive && "transition hover:-translate-y-0.5 hover:shadow-md",
+                  selected ? "border-blue-600 ring-2 ring-blue-600/20" : "border-slate-200/80 dark:border-white/10",
+                );
+                const cardBody = (
+                  <>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{item.label}</span>
+                      <span className="flex size-8 items-center justify-center rounded-xl bg-blue-600/10 text-blue-700 dark:text-blue-300">
+                        <Icon className="size-4" />
+                      </span>
+                    </span>
+                    <span className="mt-3 block text-2xl font-bold tracking-tight text-slate-950 dark:text-white">{item.value}</span>
+                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
+                  </>
+                );
+                if (!interactive) {
+                  return (
+                    <article key={item.label} className={cardClassName}>
+                      {cardBody}
+                    </article>
+                  );
+                }
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={cardClassName}
+                  >
+                    {cardBody}
+                  </button>
+                );
+              })}
             </section>
 
             {overview.usageAvailable ? null : (
-              <p className="rounded-2xl bg-amber-500/10 px-4 py-3 text-sm" role="status">
+              <p className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100" role="status">
                 El consumo no está disponible. Aplica las migraciones de planes antes de leer los créditos.
               </p>
             )}
 
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Secciones">
-              {([
-                ["applications", "Registros"],
-                ["methods", "Métodos de pago"],
-                ["payments", "Pagos"],
-                ["organizations", "Organizaciones"],
-                ["requests", "Solicitudes de sede"],
-              ] as const).map(([id, label]) => (
-                <Button
-                  key={id}
+            <div className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#16141f]" role="tablist" aria-label="Secciones">
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
                   type="button"
                   role="tab"
-                  aria-selected={tab === id}
-                  variant={tab === id ? "default" : "outline"}
-                  onClick={() => setTab(id)}
+                  aria-selected={tab === item.id}
+                  onClick={() => setTab(item.id)}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition",
+                    tab === item.id
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5",
+                  )}
                 >
-                  {label}
-                </Button>
+                  {item.label}
+                  {typeof item.count === "number" ? (
+                    <span className={cn("rounded-full px-1.5 text-[11px]", tab === item.id ? "bg-white/20" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300")}>
+                      {formatCount(item.count)}
+                    </span>
+                  ) : null}
+                </button>
               ))}
             </div>
 
@@ -296,7 +384,7 @@ export const AdminConsole = () => {
             ) : null}
 
             {tab === "payments" ? (
-              <section aria-label="Pagos del plan">
+              <section className={panelClassName} aria-label="Pagos del plan">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -327,7 +415,7 @@ export const AdminConsole = () => {
                           {payment.note ? <span className="mt-1 block text-xs text-muted-foreground">{payment.note}</span> : null}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{subscriptionStatusLabel(payment.status)}</Badge>
+                          <StatusBadge status={payment.status} />
                           {payment.rejectionReason ? (
                             <span className="mt-1 block text-xs text-muted-foreground">{payment.rejectionReason}</span>
                           ) : null}
@@ -338,6 +426,7 @@ export const AdminConsole = () => {
                               <Button
                                 type="button"
                                 size="sm"
+                                className={primaryButtonClassName}
                                 disabled={busyId === payment.id}
                                 onClick={() => void handleReview(payment.id, "approved")}
                               >
@@ -347,6 +436,7 @@ export const AdminConsole = () => {
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                className="rounded-xl"
                                 disabled={busyId === payment.id}
                                 onClick={() => {
                                   setRejectId(payment.id);
@@ -372,7 +462,7 @@ export const AdminConsole = () => {
             ) : null}
 
             {tab === "organizations" ? (
-              <section aria-label="Organizaciones">
+              <section className={panelClassName} aria-label="Organizaciones">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -396,8 +486,8 @@ export const AdminConsole = () => {
                         <TableCell>{item.planName || "Sin plan"}</TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline">{subscriptionStatusLabel(item.subscriptionStatus)}</Badge>
-                            {item.paymentExempt ? <Badge variant="secondary">Exonerada</Badge> : null}
+                            <StatusBadge status={item.subscriptionStatus} />
+                            {item.paymentExempt ? <Badge variant="secondary" className="rounded-full">Exonerada</Badge> : null}
                           </div>
                         </TableCell>
                         <TableCell className={!item.paymentExempt && item.alerted100 ? "text-red-600 dark:text-red-300" : undefined}>
@@ -423,6 +513,7 @@ export const AdminConsole = () => {
                               <Button
                                 type="button"
                                 size="sm"
+                                className={primaryButtonClassName}
                                 disabled={busyId === item.id}
                                 onClick={() => void handleSubscription(item.id, "active")}
                               >
@@ -448,7 +539,7 @@ export const AdminConsole = () => {
             ) : null}
 
             {tab === "requests" ? (
-              <section aria-label="Solicitudes de sede">
+              <section className={panelClassName} aria-label="Solicitudes de sede">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -478,7 +569,7 @@ export const AdminConsole = () => {
                           ) : null}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{subscriptionStatusLabel(item.status)}</Badge>
+                          <StatusBadge status={item.status} />
                           {item.rejectionReason ? (
                             <span className="mt-1 block text-xs text-muted-foreground">{item.rejectionReason}</span>
                           ) : null}
@@ -499,7 +590,7 @@ export const AdminConsole = () => {
       </div>
 
       <Dialog open={Boolean(rejectId)} onOpenChange={(open) => !open && setRejectId("")}>
-        <DialogContent>
+        <DialogContent className="rounded-2xl">
           <DialogHeader>
             <DialogTitle>Rechazar pago</DialogTitle>
             <DialogDescription>
@@ -508,21 +599,24 @@ export const AdminConsole = () => {
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="reject-reason">Motivo</Label>
-            <textarea
+            <Textarea
               id="reject-reason"
               value={rejectReason}
               onChange={(event) => setRejectReason(event.target.value)}
               maxLength={300}
               rows={4}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              placeholder="Qué debe corregir la empresa"
+              className="rounded-xl"
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setRejectId("")}>
+            <Button type="button" variant="outline" className="rounded-xl" onClick={() => setRejectId("")}>
               Cancelar
             </Button>
             <Button
               type="button"
+              variant="destructive"
+              className="rounded-xl"
               disabled={rejectReason.trim().length < 4 || busyId === rejectId}
               onClick={() => void handleReview(rejectId, "rejected", rejectReason.trim())}
             >
