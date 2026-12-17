@@ -76,6 +76,59 @@ const statusLabel: Record<OrganizationIntegration["status"], string> = {
   error: "Con error",
 };
 
+const formatVerifiedAt = (value: string | null) =>
+  value ? new Date(value).toLocaleString("es-VE") : "Reciente";
+
+const integrationCardClass = (isConnected: boolean) =>
+  `col-span-1 rounded-2xl border bg-transparent lg:col-span-2 ${
+    isConnected
+      ? "border-emerald-500/45 dark:border-emerald-400/35"
+      : "border-black/5 dark:border-white/10"
+  }`;
+
+/**
+ * Confirmación visible de que el proveedor externo respondió y quedó operativo.
+ */
+const ConnectionActiveCard = ({
+  name,
+  verifiedAt,
+  details = [],
+}: {
+  name: string;
+  verifiedAt: string | null;
+  details?: string[];
+}) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex items-start gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5"
+  >
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+      <CheckCircle2 className="size-5" aria-hidden="true" />
+    </span>
+    <div className="min-w-0 space-y-1">
+      <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-50">
+        Conexión activa
+      </p>
+      <p className="text-xs leading-relaxed text-emerald-900/90 dark:text-emerald-100/90">
+        {name} respondió correctamente. Las credenciales quedaron verificadas y
+        el canal está operativo.
+      </p>
+      {details.map((line, index) => (
+        <p
+          key={`${index}-${line}`}
+          className="break-all text-xs text-emerald-900/80 dark:text-emerald-100/80"
+        >
+          {line}
+        </p>
+      ))}
+      <p className="text-[11px] font-medium text-emerald-800/80 dark:text-emerald-200/80">
+        Verificada: {formatVerifiedAt(verifiedAt)}
+      </p>
+    </div>
+  </div>
+);
+
 /**
  * Tarjeta de integración de Wispro (Facturación e ISP).
  */
@@ -93,6 +146,7 @@ const WisproCard = ({
   onImportClients: (provider: "wispro" | "sae", franchise?: string | null) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isConfirmed, setIsConfirmed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [apiToken, setApiToken] = useState("");
@@ -127,14 +181,24 @@ const WisproCard = ({
       }
       onChanged(payload.integration);
       setApiToken("");
-      setIsOpen(false);
+      setIsConfirmed(true);
       toast.success("Wispro conectado");
-      onImportClients("wispro");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo conectar");
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDialogChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) setIsConfirmed(false);
+  };
+
+  const handleContinue = () => {
+    setIsConfirmed(false);
+    setIsOpen(false);
+    onImportClients("wispro");
   };
 
   const handleTest = async () => {
@@ -149,7 +213,6 @@ const WisproCard = ({
       }
       onChanged(payload.integration);
       toast.success("Conexión con Wispro verificada");
-      onImportClients("wispro");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "La conexión falló");
     } finally {
@@ -171,7 +234,7 @@ const WisproCard = ({
   };
 
   return (
-    <Card className="col-span-1 rounded-2xl border border-black/5 bg-transparent dark:border-white/10 lg:col-span-2">
+    <Card className={integrationCardClass(isConnected)}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -186,10 +249,8 @@ const WisproCard = ({
             </div>
           </div>
 
-          <Badge variant={isConnected ? "default" : "secondary"}>
-            {isConnected ? (
-              <CheckCircle2 className="mr-1 size-3" />
-            ) : null}
+          <Badge variant={isConnected ? "success" : "secondary"}>
+            {isConnected ? <CheckCircle2 className="size-3" aria-hidden="true" /> : null}
             {statusLabel[integration.status]}
           </Badge>
         </div>
@@ -197,21 +258,17 @@ const WisproCard = ({
 
       <CardContent className="space-y-3">
         {isConnected ? (
-          <div className={`space-y-1 text-xs ${CRM_SURFACES.textMuted}`}>
-            <p>
-              URL API: <span className="font-mono text-foreground">{String(integration.config.base_url || "")}</span>
-            </p>
-            <p>
-              Verificada:{" "}
-              {integration.last_verified_at
-                ? new Date(integration.last_verified_at).toLocaleString("es-VE")
-                : "Reciente"}
-            </p>
-          </div>
+          <ConnectionActiveCard
+            name="Wispro Cloud"
+            verifiedAt={integration.last_verified_at}
+            details={[
+              `URL API: ${String(integration.config.base_url || "")}`,
+            ]}
+          />
         ) : null}
 
         <div className="flex flex-wrap gap-2 pt-1">
-          <Dialog open={isOpen} onOpenChange={setIsOpen}>
+          <Dialog open={isOpen} onOpenChange={handleDialogChange}>
             <DialogTrigger asChild>
               <CrmButton disabled={!canEdit} size="sm">
                 <Link2 className="size-4" />
@@ -219,40 +276,65 @@ const WisproCard = ({
               </CrmButton>
             </DialogTrigger>
             <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Conectar Wispro</DialogTitle>
-                <DialogDescription>
-                  Ingresa tu API Key de Wispro Cloud. Las credenciales se cifran en el servidor.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="wispro-base-url">URL de la API</Label>
-                  <Input
-                    id="wispro-base-url"
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
+              {isConfirmed ? (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>Wispro conectado</DialogTitle>
+                    <DialogDescription>
+                      La conexión quedó activa. Puedes importar los clientes de esta sucursal.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <ConnectionActiveCard
+                    name="Wispro Cloud"
+                    verifiedAt={integration.last_verified_at}
+                    details={[
+                      `URL API: ${String(integration.config.base_url || baseUrl)}`,
+                    ]}
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="wispro-token">API Key de Wispro</Label>
-                  <Input
-                    id="wispro-token"
-                    type="password"
-                    autoComplete="new-password"
-                    value={apiToken}
-                    onChange={(event) => setApiToken(event.target.value)}
-                    placeholder="Token de acceso..."
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <CrmButton
-                  onClick={() => void handleSave()}
-                  disabled={isSaving || !apiToken || !baseUrl}>
-                  {isSaving ? "Validando…" : "Validar y conectar"}
-                </CrmButton>
-              </DialogFooter>
+                  <DialogFooter>
+                    <CrmButton onClick={handleContinue}>
+                      Continuar e importar clientes
+                    </CrmButton>
+                  </DialogFooter>
+                </>
+              ) : (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>Conectar Wispro</DialogTitle>
+                    <DialogDescription>
+                      Ingresa tu API Key de Wispro Cloud. Las credenciales se cifran en el servidor.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="wispro-base-url">URL de la API</Label>
+                      <Input
+                        id="wispro-base-url"
+                        value={baseUrl}
+                        onChange={(event) => setBaseUrl(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="wispro-token">API Key de Wispro</Label>
+                      <Input
+                        id="wispro-token"
+                        type="password"
+                        autoComplete="new-password"
+                        value={apiToken}
+                        onChange={(event) => setApiToken(event.target.value)}
+                        placeholder="Token de acceso..."
+                      />
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <CrmButton
+                      onClick={() => void handleSave()}
+                      disabled={isSaving || !apiToken || !baseUrl}>
+                      {isSaving ? "Validando…" : "Validar y conectar"}
+                    </CrmButton>
+                  </DialogFooter>
+                </>
+              )}
             </DialogContent>
           </Dialog>
 
@@ -304,6 +386,18 @@ const WisproCard = ({
   );
 };
 
+const saeAccountDetail = (payload: {
+  sae_accounts?: { count?: number; error?: string | null };
+}) => {
+  const accounts = payload.sae_accounts;
+  if (accounts?.error) {
+    return `Cuentas: no se pudieron cargar (${accounts.error})`;
+  }
+  const count = accounts?.count ?? 0;
+  if (count === 0) return "Cuentas: SAE no tiene cuentas registradas.";
+  return `Cuentas: ${count} ${count === 1 ? "cuenta cargada" : "cuentas cargadas"}.`;
+};
+
 const notifySaeAccountSync = (
   payload: { sae_accounts?: { count?: number; error?: string | null } },
   verb: "conectado" | "verificado",
@@ -344,6 +438,8 @@ const SaeCard = ({
   onImportClients: (provider: "wispro" | "sae", franchise?: string | null) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [accountDetail, setAccountDetail] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [apiToken, setApiToken] = useState("");
@@ -392,14 +488,25 @@ const SaeCard = ({
       onChanged(payload.integration);
       setApiToken("");
       setApiConnect("");
-      setIsOpen(false);
+      setAccountDetail(saeAccountDetail(payload));
+      setIsConfirmed(true);
       notifySaeAccountSync(payload, "conectado");
-      onImportClients("sae");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo conectar");
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDialogChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) setIsConfirmed(false);
+  };
+
+  const handleContinue = () => {
+    setIsConfirmed(false);
+    setIsOpen(false);
+    onImportClients("sae");
   };
 
   const handleTest = async () => {
@@ -413,8 +520,8 @@ const SaeCard = ({
         throw new Error(payload.error || "La conexión falló");
       }
       onChanged(payload.integration);
+      setAccountDetail(saeAccountDetail(payload));
       notifySaeAccountSync(payload, "verificado");
-      onImportClients("sae");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "La conexión falló");
     } finally {
@@ -468,8 +575,16 @@ const SaeCard = ({
     onImportClients("sae", franchise);
   };
 
+  const saeDetails = [
+    `URL API: ${String(integration.config.base_url || "")}`,
+    accountDetail || "Cuentas: se cargan desde SAE al conectar o verificar.",
+    ...(integration.config.test_contract_id
+      ? [`Contrato de prueba: ${String(integration.config.test_contract_id)}`]
+      : []),
+  ];
+
   return (
-    <Card className="col-span-1 rounded-2xl border border-black/5 bg-transparent dark:border-white/10 lg:col-span-2">
+    <Card className={integrationCardClass(isConnected)}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -484,8 +599,8 @@ const SaeCard = ({
             </div>
           </div>
 
-          <Badge variant={isConnected ? "default" : "secondary"}>
-            {isConnected ? <CheckCircle2 className="mr-1 size-3" /> : null}
+          <Badge variant={isConnected ? "success" : "secondary"}>
+            {isConnected ? <CheckCircle2 className="size-3" aria-hidden="true" /> : null}
             {statusLabel[integration.status]}
           </Badge>
         </div>
@@ -493,35 +608,15 @@ const SaeCard = ({
 
       <CardContent className="space-y-3">
         {isConnected ? (
-          <div className={`space-y-1 text-xs ${CRM_SURFACES.textMuted}`}>
-            <p>
-              URL API:{" "}
-              <span className="font-mono text-foreground">
-                {String(integration.config.base_url || "")}
-              </span>
-            </p>
-            <p>
-              Cuentas: se cargan desde SAE al conectar o verificar.
-            </p>
-            {integration.config.test_contract_id ? (
-              <p>
-                Contrato de prueba:{" "}
-                <span className="font-mono text-foreground">
-                  {String(integration.config.test_contract_id)}
-                </span>
-              </p>
-            ) : null}
-            <p>
-              Verificada:{" "}
-              {integration.last_verified_at
-                ? new Date(integration.last_verified_at).toLocaleString("es-VE")
-                : "Reciente"}
-            </p>
-          </div>
+          <ConnectionActiveCard
+            name="SAE Plus"
+            verifiedAt={integration.last_verified_at}
+            details={saeDetails}
+          />
         ) : null}
 
         <div className="flex flex-wrap gap-2 pt-1">
-          <Dialog open={isOpen} onOpenChange={setIsOpen}>
+          <Dialog open={isOpen} onOpenChange={handleDialogChange}>
             <DialogTrigger asChild>
               <CrmButton disabled={!canEdit} size="sm">
                 <Link2 className="size-4" />
@@ -529,6 +624,27 @@ const SaeCard = ({
               </CrmButton>
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+              {isConfirmed ? (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>SAE Plus conectado</DialogTitle>
+                    <DialogDescription>
+                      La conexión quedó activa. Puedes importar los abonados de esta sucursal.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <ConnectionActiveCard
+                    name="SAE Plus"
+                    verifiedAt={integration.last_verified_at}
+                    details={saeDetails}
+                  />
+                  <DialogFooter>
+                    <CrmButton onClick={handleContinue}>
+                      Continuar e importar clientes
+                    </CrmButton>
+                  </DialogFooter>
+                </>
+              ) : (
+                <>
               <DialogHeader>
                 <DialogTitle>Conectar SAE Plus</DialogTitle>
                 <DialogDescription>
@@ -590,6 +706,8 @@ const SaeCard = ({
                   {isSaving ? "Validando…" : "Validar y conectar"}
                 </CrmButton>
               </DialogFooter>
+                </>
+              )}
             </DialogContent>
           </Dialog>
 
@@ -711,6 +829,7 @@ const SmartOltCard = ({
   onChanged: (integration: OrganizationIntegration) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isConfirmed, setIsConfirmed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -757,13 +876,23 @@ const SmartOltCard = ({
       }
       onChanged(payload.integration);
       setApiKey("");
-      setIsOpen(false);
+      setIsConfirmed(true);
       toast.success("SmartOLT conectado correctamente");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo conectar");
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDialogChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) setIsConfirmed(false);
+  };
+
+  const handleContinue = () => {
+    setIsConfirmed(false);
+    setIsOpen(false);
   };
 
   const handleTest = async () => {
@@ -799,7 +928,7 @@ const SmartOltCard = ({
   };
 
   return (
-    <Card className="col-span-1 rounded-2xl border border-black/5 bg-transparent dark:border-white/10 lg:col-span-2">
+    <Card className={integrationCardClass(isConnected)}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -814,10 +943,8 @@ const SmartOltCard = ({
             </div>
           </div>
 
-          <Badge variant={isConnected ? "default" : "secondary"}>
-            {isConnected ? (
-              <CheckCircle2 className="mr-1 size-3" />
-            ) : null}
+          <Badge variant={isConnected ? "success" : "secondary"}>
+            {isConnected ? <CheckCircle2 className="size-3" aria-hidden="true" /> : null}
             {statusLabel[integration.status]}
           </Badge>
         </div>
@@ -825,18 +952,15 @@ const SmartOltCard = ({
 
       <CardContent className="space-y-3">
         {isConnected ? (
-          <div className={`space-y-1.5 text-xs ${CRM_SURFACES.textMuted}`}>
-            <p>
-              URL / Subdominio: <span className="font-mono text-foreground">{String(integration.config.base_url || "")}</span>
-            </p>
-            <p>
-              Verificada:{" "}
-              {integration.last_verified_at
-                ? new Date(integration.last_verified_at).toLocaleString("es-VE")
-                : "Reciente"}
-            </p>
-
-            <div className="mt-3 rounded-xl border border-border/60 bg-muted/30 p-3">
+          <>
+            <ConnectionActiveCard
+              name="SmartOLT"
+              verifiedAt={integration.last_verified_at}
+              details={[
+                `URL / Subdominio: ${String(integration.config.base_url || "")}`,
+              ]}
+            />
+            <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">Webhook para SmartOLT de esta sucursal:</span>
                 <CrmButton
@@ -844,7 +968,8 @@ const SmartOltCard = ({
                   size="sm"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => void handleCopyWebhook()}>
+                  onClick={() => void handleCopyWebhook()}
+                  aria-label="Copiar URL del webhook de SmartOLT">
                   {hasCopiedWebhook ? (
                     <>
                       <Check className="size-3.5 text-emerald-500" />
@@ -865,11 +990,11 @@ const SmartOltCard = ({
                 Pega esta URL en tu panel de SmartOLT (Ajustes &gt; Webhooks) activando eventos de estado (<code>onu.status_changed</code>) y potencia óptica (<code>onu.signal_changed</code>).
               </p>
             </div>
-          </div>
+          </>
         ) : null}
 
         <div className="flex flex-wrap gap-2 pt-1">
-          <Dialog open={isOpen} onOpenChange={setIsOpen}>
+          <Dialog open={isOpen} onOpenChange={handleDialogChange}>
             <DialogTrigger asChild>
               <CrmButton disabled={!canEdit} size="sm">
                 <Link2 className="size-4" />
@@ -877,6 +1002,27 @@ const SmartOltCard = ({
               </CrmButton>
             </DialogTrigger>
             <DialogContent className="sm:max-w-md">
+              {isConfirmed ? (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>SmartOLT conectado</DialogTitle>
+                    <DialogDescription>
+                      La conexión quedó activa. El diagnóstico óptico de esta sucursal ya puede usar estas credenciales.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <ConnectionActiveCard
+                    name="SmartOLT"
+                    verifiedAt={integration.last_verified_at}
+                    details={[
+                      `URL / Subdominio: ${String(integration.config.base_url || baseUrl)}`,
+                    ]}
+                  />
+                  <DialogFooter>
+                    <CrmButton onClick={handleContinue}>Listo</CrmButton>
+                  </DialogFooter>
+                </>
+              ) : (
+                <>
               <DialogHeader>
                 <DialogTitle>Conectar SmartOLT</DialogTitle>
                 <DialogDescription>
@@ -918,6 +1064,8 @@ const SmartOltCard = ({
                   {isSaving ? "Verificando…" : "Guardar y verificar"}
                 </CrmButton>
               </DialogFooter>
+                </>
+              )}
             </DialogContent>
           </Dialog>
 
