@@ -16,6 +16,7 @@ import type { SaeBankAccount } from "../../_lib/sae-account-payments";
 import { PaymentMethodsTable } from "./payment-methods-table";
 import { PaymentMethodFormDialog } from "./payment-method-form-dialog";
 import { SaeBanksSettings } from "./sae-banks-settings";
+import { StatementBanksSettings } from "./statement-banks-settings";
 
 const cloneMethod = (
   method: OrganizationPaymentMethod,
@@ -264,12 +265,15 @@ export const PaymentMethodsSettingsSection = ({
       </CardHeader>
       <CardContent className="grid gap-4">
         {saeConnected ? (
-          <SaeBanksSettings
-            accounts={saeAccounts}
-            organizationLabels={organizationLabels}
-            canEdit={canEdit}
-            onAccountsChange={setSaeAccounts}
-          />
+          <>
+            <SaeBanksSettings
+              accounts={saeAccounts}
+              organizationLabels={organizationLabels}
+              canEdit={canEdit}
+              onAccountsChange={setSaeAccounts}
+            />
+            <StatementBanksSettings canEdit={canEdit} />
+          </>
         ) : null}
         {isLoading ? (
           <p className={`text-sm ${CRM_SURFACES.textMuted}`}>

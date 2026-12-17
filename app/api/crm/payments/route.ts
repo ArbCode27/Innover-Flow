@@ -24,13 +24,8 @@ import {
   conciliateSaePayment,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
-import { getCrmSettings } from "@/app/api/crm/_lib/crm-settings";
-import {
-  applyPaymentReviewOwnership,
-  patchPaymentReceiptMetadata,
-} from "@/app/api/crm/_lib/payment-review-ownership";
-import { persistOutboundMessage } from "@/app/api/crm/_lib/channel-messages";
-import { buildPaymentSuccessMessage } from "@/app/crm/_lib/payment-success-message";
+import { applyPaymentReviewOwnership } from "@/app/api/crm/_lib/payment-review-ownership";
+import { notifyClientPaymentConfirmed } from "@/app/api/crm/_lib/payment-confirmation";
 import { readBillingConnections } from "@/app/api/crm/_lib/billing-connections";
 import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-register";
 import { isIntegrationConnected } from "@/app/api/crm/_lib/organization-integrations";
@@ -133,79 +128,6 @@ const getServiceClient = () =>
     getServerEnv("NEXT_PUBLIC_SUPABASE_URL"),
     getServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
   );
-
-const wasPaymentNotificationSent = (metadata: unknown) => {
-  if (!metadata || typeof metadata !== "object") return false;
-  const value = (metadata as Record<string, unknown>).payment_loaded_notified_at;
-  return typeof value === "string" && value.trim().length > 0;
-};
-
-const notifyClientPaymentApproved = async (
-  supabase: ReturnType<typeof getServiceClient>,
-  input: {
-    payment: NonNullable<Awaited<ReturnType<typeof getCrmPaymentById>>>;
-    conversationId: number | null;
-  },
-) => {
-  if (wasPaymentNotificationSent(input.payment.receipt_metadata)) {
-    return { sent: false, skipped: "already_sent" as const };
-  }
-
-  if (!input.conversationId) {
-    return { sent: false, skipped: "missing_conversation" as const };
-  }
-
-  const settings = await getCrmSettings(
-    supabase,
-    input.payment.organization_id,
-  );
-  const message = buildPaymentSuccessMessage({
-    template: settings.payment_success_message,
-    paymentDate: input.payment.payment_date,
-  });
-
-  const now = new Date().toISOString();
-  const saved = await persistOutboundMessage(supabase, {
-    organizationId: input.payment.organization_id,
-    conversationId: input.conversationId,
-    content: message,
-    senderType: "bot",
-    sentBy: "Bot IA",
-    metadata: {
-      crm_payment_id: input.payment.id,
-      payment_loaded_notice: true,
-    },
-  });
-
-  const nextMetadata = {
-    payment_loaded_notified_at: now,
-    payment_loaded_notified_message_id: saved.id,
-  };
-
-  // Merge — do not replace whole receipt_metadata (preserves assign/label audit).
-  const { data: latest } = await supabase
-    .from("crm_payments")
-    .select("receipt_metadata")
-    .eq("id", input.payment.id)
-    .maybeSingle();
-
-  const currentMeta =
-    latest?.receipt_metadata && typeof latest.receipt_metadata === "object"
-      ? (latest.receipt_metadata as Record<string, unknown>)
-      : input.payment.receipt_metadata || {};
-
-  await supabase
-    .from("crm_payments")
-    .update({
-      receipt_metadata: {
-        ...currentMeta,
-        ...nextMetadata,
-      },
-    })
-    .eq("id", input.payment.id);
-
-  return { sent: true, skipped: null };
-};
 
 const emptyToUndefined = (value: unknown) =>
   value === "" || value === undefined ? undefined : value;
@@ -573,9 +495,19 @@ export async function PATCH(req: NextRequest) {
             conciliation.payment,
           );
         }
-        const approved = await approveCrmPaymentManual(supabase, conciliation.payment);
-        if (!approved) throw new Error("No se pudo aprobar el pago");
-        payment = approved;
+        try {
+          const approved = await approveCrmPaymentManual(
+            supabase,
+            conciliation.payment,
+          );
+          if (!approved) throw new Error("No se pudo aprobar el pago");
+          payment = approved;
+        } catch (approveError) {
+          await notifyClientPaymentConfirmed(supabase, {
+            payment: conciliation.payment,
+          });
+          throw approveError;
+        }
         newlyConciliado = conciliation.newlyConciliado;
         promise = conciliation.promise;
       }
@@ -589,26 +521,18 @@ export async function PATCH(req: NextRequest) {
         action: "approve",
       });
 
-      try {
-        await notifyClientPaymentApproved(supabase, {
-          payment: payment || currentPayment,
-          conversationId:
-            ownership.conversationId ?? currentPayment.conversation_id,
-        });
-      } catch (notificationError) {
-        await patchPaymentReceiptMetadata(supabase, currentPayment.id, {
-          payment_loaded_notification_error:
-            notificationError instanceof Error
-              ? notificationError.message
-              : "No se pudo notificar al cliente",
-          payment_loaded_notification_error_at: new Date().toISOString(),
-        });
-      }
+      const confirmation = await notifyClientPaymentConfirmed(supabase, {
+        payment: payment || currentPayment,
+        conversationId:
+          ownership.conversationId ?? currentPayment.conversation_id,
+      });
 
       return NextResponse.json({
         ok: true,
         payment,
         newly_conciliado: newlyConciliado,
+        client_notified: confirmation.sent,
+        client_notice_skipped: confirmation.skipped,
         promise,
         conversation_id: ownership.conversationId,
         assigned: ownership.assigned,

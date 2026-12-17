@@ -100,6 +100,56 @@ const reloadPayment = async (supabase: SupabaseClient, paymentId: string) => {
   return data;
 };
 
+const CLAIM_TTL_MS = 2 * 60 * 1000;
+
+const claimConciliation = async (supabase: SupabaseClient, payment: CrmPayment) => {
+  const fresh = await reloadPayment(supabase, payment.id);
+  const snapshot = readSaePaymentSnapshot(fresh.receipt_metadata);
+  if (snapshot.conciliadoAt || snapshot.stage === "conciliada") {
+    return { claimed: false as const, payment: fresh };
+  }
+  const metadata =
+    fresh.receipt_metadata && typeof fresh.receipt_metadata === "object"
+      ? fresh.receipt_metadata
+      : {};
+  const existing = String(metadata.sae_conciliation_claim || "");
+  const claimedAt = Date.parse(String(metadata.sae_conciliation_claim_at || ""));
+  const claimIsFresh =
+    Boolean(existing) && Number.isFinite(claimedAt) && Date.now() - claimedAt < CLAIM_TTL_MS;
+  if (claimIsFresh) {
+    throw new SaePaymentSyncError("Ya hay una conciliación en curso para este pago", 409);
+  }
+
+  const token = crypto.randomUUID();
+  const next = {
+    ...metadata,
+    sae_conciliation_claim: token,
+    sae_conciliation_claim_at: new Date().toISOString(),
+  };
+  let update = supabase
+    .from("crm_payments")
+    .update({ receipt_metadata: next })
+    .eq("id", payment.id)
+    .filter("receipt_metadata->>sae_conciliado_at", "is", null);
+  update = existing
+    ? update.eq("receipt_metadata->>sae_conciliation_claim", existing)
+    : update.filter("receipt_metadata->>sae_conciliation_claim", "is", null);
+
+  const { data, error } = await update.select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) {
+    throw new SaePaymentSyncError("Ya hay una conciliación en curso para este pago", 409);
+  }
+  return { claimed: true as const, payment: fresh };
+};
+
+const releaseConciliationClaim = async (supabase: SupabaseClient, paymentId: string) => {
+  await writeSaeMetadata(supabase, paymentId, {
+    sae_conciliation_claim: null,
+    sae_conciliation_claim_at: null,
+  });
+};
+
 const writeSaeMetadata = async (
   supabase: SupabaseClient,
   paymentId: string,
@@ -199,18 +249,38 @@ const resolveContract = async (
   attemptAt: string,
 ) => {
   const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
-  if (snapshot.idContrato) {
-    return {
-      payment,
-      idContrato: snapshot.idContrato,
-      abonadoId: snapshot.abonadoId,
-    };
-  }
-
   const found = await searchSaeAbonados(config, {
     cedula: payment.cedula,
     limit: 20,
   });
+  const cedula = String(payment.cedula || "").replace(/\D/g, "");
+
+  if (snapshot.idContrato) {
+    const match = (found.data || []).find((item) => {
+      const contract = String(item.nroContrato || item.abonadoId || "").trim();
+      const itemCedula = String(item.cedula || "").replace(/\D/g, "");
+      return contract === snapshot.idContrato && (!cedula || !itemCedula || itemCedula === cedula);
+    });
+    if (!match) {
+      const updated = await writeSaeMetadata(supabase, payment.id, {
+        sae_stage: "pendiente_contrato",
+        sae_conciliado_attempt_at: attemptAt,
+        sae_conciliado_error: "El contrato no corresponde a la cédula del pago.",
+      });
+      throw new SaePaymentSyncError(
+        "El contrato no corresponde a la cédula del pago",
+        409,
+        updated,
+        "pendiente_contrato",
+      );
+    }
+    return {
+      payment,
+      idContrato: snapshot.idContrato,
+      abonadoId: String(match.abonadoId || snapshot.abonadoId || "").trim() || null,
+    };
+  }
+
   const picked = pickSaeContract(found.data || [], payment.cedula || "");
   if (!picked) {
     const updated = await writeSaeMetadata(supabase, payment.id, {
@@ -304,6 +374,10 @@ export const conciliateSaePayment = async (
   payment: CrmPayment,
   idCuba?: string | null,
 ): Promise<SaeConciliationResult> => {
+  if (payment.wispro_client_id) {
+    throw new SaePaymentSyncError("Este pago es de Wispro y no se concilia por SAE", 409);
+  }
+
   if (blockedStatus(payment)) {
     throw new SaePaymentSyncError("Este pago no se puede conciliar", 409);
   }
@@ -336,6 +410,12 @@ export const conciliateSaePayment = async (
     );
   }
 
+  const claim = await claimConciliation(supabase, payment);
+  if (!claim.claimed) {
+    return { payment: claim.payment, newlyConciliado: false, promise: null };
+  }
+  let holdClaim = true;
+  try {
   const config = await loadSaeConfig(payment.organization_id);
   const attemptAt = new Date().toISOString();
 
@@ -392,8 +472,11 @@ export const conciliateSaePayment = async (
       sae_conciliado_result: response.data?.resultado || "ok",
       sae_conciliado_error: null,
       sae_registro_error: null,
+      sae_conciliation_claim: null,
+      sae_conciliation_claim_at: null,
     });
 
+    holdClaim = false;
     const start = shouldStartPromise({ ok: true, newly_conciliado: true });
     const promise = start ? await grantPaymentPromise(supabase, conciliado) : null;
     return { payment: conciliado, newlyConciliado: true, promise };
@@ -423,6 +506,15 @@ export const conciliateSaePayment = async (
       updated,
       "error",
     );
+  }
+  } finally {
+    if (holdClaim) {
+      try {
+        await releaseConciliationClaim(supabase, payment.id);
+      } catch (releaseError) {
+        console.warn("[SAE_CONCILIADO] claim_release_failed", releaseError);
+      }
+    }
   }
 };
 

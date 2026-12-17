@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { promiseResultMessage, type PaymentPromiseResult } from "@/lib/payment-promise";
+import { paymentConfirmationGapMessage } from "../../_lib/payment-success-message";
 import type { SaeCuentaBancaria } from "@/lib/sae-cuentas";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
 import {
@@ -107,6 +108,7 @@ export const PaymentsSaeConcileDialog = ({
         error?: string;
         payment?: CrmPayment;
         promise?: PaymentPromiseResult | null;
+        client_notice_skipped?: string | null;
       };
       if (payload.payment && (!response.ok || !payload.ok)) {
         onUpdated(payload.payment);
@@ -122,6 +124,8 @@ export const PaymentsSaeConcileDialog = ({
           ? "Pago conciliado y aprobado"
           : "Pago conciliado";
       toast.success(extra ? `${base}. ${extra}` : base);
+      const gap = paymentConfirmationGapMessage(payload.client_notice_skipped);
+      if (gap) toast.warning(gap);
     } catch (saveError) {
       toast.error(
         saveError instanceof Error

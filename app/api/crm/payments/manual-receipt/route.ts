@@ -5,12 +5,9 @@ import {
   intakeCrmReceipt,
   updateCrmPaymentFields,
 } from "@/app/api/crm/_lib/crm-payments";
-import { persistOutboundMessage } from "@/app/api/crm/_lib/channel-messages";
-import { getCrmSettings } from "@/app/api/crm/_lib/crm-settings";
-import {
-  CrmAuthError,
-  getCrmAuthContext,
-} from "@/app/api/crm/_lib/crm-auth-context";
+import { notifyClientPaymentConfirmed } from "@/app/api/crm/_lib/payment-confirmation";
+import { CrmAuthError } from "@/app/api/crm/_lib/crm-auth-context";
+import { assertCrmPaymentReviewer } from "@/app/api/crm/_lib/payment-review-access";
 import { readBillingConnections } from "@/app/api/crm/_lib/billing-connections";
 import { readQueryError } from "@/app/api/crm/_lib/onu-directory";
 import { resolveOrganizationScope } from "@/app/api/crm/_lib/organization-scope";
@@ -19,9 +16,7 @@ import {
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
 import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-register";
-import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import { resolveBillingSystem } from "@/app/crm/_lib/billing-system";
-import { buildPaymentSuccessMessage } from "@/app/crm/_lib/payment-success-message";
 import type { PaymentPromiseResult } from "@/lib/payment-promise";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
@@ -60,7 +55,7 @@ const parseMoney = (value: string) => {
 
 export const POST = async (request: NextRequest) => {
   try {
-    const context = await getCrmAuthContext(request);
+    const { context, supabase } = await assertCrmPaymentReviewer(request);
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -81,7 +76,6 @@ export const POST = async (request: NextRequest) => {
       );
     }
 
-    const supabase = getSupabaseAdmin();
     const scope = await resolveOrganizationScope(supabase, context.organizationId);
     const { data: conversation, error: conversationError } = await supabase
       .from("conversations")
@@ -173,6 +167,16 @@ export const POST = async (request: NextRequest) => {
       ) {
         return NextResponse.json(
           { ok: false, error: "El cliente ya está vinculado a otro registro de Wispro" },
+          { status: 409 },
+        );
+      }
+      if (
+        input.system === "sae" &&
+        linkedClient.sae_abonado_id &&
+        linkedClient.sae_abonado_id !== input.saeAbonadoId
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "El cliente ya está vinculado a otro abonado de facturación" },
           { status: 409 },
         );
       }
@@ -298,35 +302,11 @@ export const POST = async (request: NextRequest) => {
       }
     }
 
-    if (input.notifyClient && input.approveInCrm) {
-      const settings = await getCrmSettings(supabase, conversation.organization_id);
-      const text = buildPaymentSuccessMessage({
-        template: settings.payment_success_message,
-        paymentDate: payment.payment_date,
-      });
-      const saved = await persistOutboundMessage(supabase, {
-        organizationId: conversation.organization_id,
-        conversationId: conversation.id,
-        content: text,
-        senderType: "bot",
-        sentBy: "Bot IA",
-        metadata: {
-          crm_payment_id: payment.id,
-          payment_loaded_notice: true,
-        },
-      });
-      const notifiedAt = new Date().toISOString();
-      await supabase
-        .from("crm_payments")
-        .update({
-          receipt_metadata: {
-            ...(payment.receipt_metadata || {}),
-            payment_loaded_notified_at: notifiedAt,
-            payment_loaded_notified_message_id: saved.id,
-          },
-        })
-        .eq("id", payment.id);
-    }
+    const confirmation = await notifyClientPaymentConfirmed(supabase, {
+      payment,
+      conversationId: conversation.id,
+      enabled: input.notifyClient && input.approveInCrm,
+    });
 
     const { data: currentMessage } = await supabase
       .from("messages")
@@ -353,6 +333,8 @@ export const POST = async (request: NextRequest) => {
       saeWarning,
       newly_conciliado: input.system === "sae" ? newlyConciliado : undefined,
       promise: input.system === "sae" ? promise : null,
+      client_notified: confirmation.sent,
+      client_notice_skipped: confirmation.skipped,
     });
   } catch (error) {
     if (error instanceof CrmAuthError) {

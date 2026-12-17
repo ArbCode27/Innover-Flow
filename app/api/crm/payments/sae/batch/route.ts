@@ -5,15 +5,13 @@ import {
   getCrmPaymentById,
   listCrmPayments,
 } from "@/app/api/crm/_lib/crm-payments";
-import {
-  CrmAuthError,
-  getCrmAuthContext,
-} from "@/app/api/crm/_lib/crm-auth-context";
+import { CrmAuthError } from "@/app/api/crm/_lib/crm-auth-context";
+import { assertCrmPaymentReviewer } from "@/app/api/crm/_lib/payment-review-access";
 import {
   conciliateSaePaymentsBatch,
   SaePaymentSyncError,
 } from "@/app/api/crm/_lib/sae-payment-sync";
-import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
+import { notifyClientPaymentConfirmed } from "@/app/api/crm/_lib/payment-confirmation";
 import { canConciliateSaePayment, readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
 const bodySchema = z
@@ -54,8 +52,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const context = await getCrmAuthContext(req);
-    const supabase = getSupabaseAdmin();
+    const { context, supabase } = await assertCrmPaymentReviewer(req);
 
     const payments = [];
     const seen = new Set<string>();
@@ -116,10 +113,15 @@ export const POST = async (req: NextRequest) => {
         const approved = await approveCrmPaymentManual(supabase, payment);
         if (approved) payment = approved;
       }
+      const confirmation = await notifyClientPaymentConfirmed(supabase, {
+        payment,
+      });
       ok.push({
         id: item.id,
         newly_conciliado: item.newlyConciliado,
         promise: item.promise,
+        client_notified: confirmation.sent,
+        client_notice_skipped: confirmation.skipped,
         payment: withSnapshot(payment),
       });
     }

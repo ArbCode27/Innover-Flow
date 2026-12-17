@@ -903,10 +903,22 @@ export const approveCrmPaymentManual = async (
   supabase: SupabaseClient,
   payment: CrmPayment,
 ) => {
+  const { data: latest, error: readError } = await supabase
+    .from("crm_payments")
+    .select("receipt_metadata")
+    .eq("id", payment.id)
+    .maybeSingle<{ receipt_metadata: Record<string, unknown> | null }>();
+  if (readError) throw new Error(readError.message);
+
+  const storedMeta =
+    latest?.receipt_metadata && typeof latest.receipt_metadata === "object"
+      ? latest.receipt_metadata
+      : null;
   const currentMeta =
-    payment.receipt_metadata && typeof payment.receipt_metadata === "object"
+    storedMeta ||
+    (payment.receipt_metadata && typeof payment.receipt_metadata === "object"
       ? payment.receipt_metadata
-      : {};
+      : {});
   const approvedAt = new Date().toISOString();
 
   const { data, error } = await supabase

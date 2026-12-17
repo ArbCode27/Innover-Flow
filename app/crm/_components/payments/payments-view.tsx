@@ -5,6 +5,7 @@ import { FileSpreadsheet, Info, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { paymentConfirmationGapMessage } from "../../_lib/payment-success-message";
 import {
   conciliationSuccessToast,
   type PaymentPromiseResult,
@@ -35,6 +36,7 @@ import {
 import { PaymentsEditorDialog, type PaymentEditorValues } from "./payments-editor-dialog";
 import { PaymentsManualDialog } from "./payments-manual-dialog";
 import { PaymentsSaeConcileDialog } from "./payments-sae-concile-dialog";
+import { PaymentsStatementDialog } from "./payments-statement-dialog";
 import { PaymentsStats } from "./payments-stats";
 import { PaymentsPromisesPanel } from "./payments-promises-panel";
 import { PaymentsTable } from "./payments-table";
@@ -114,6 +116,7 @@ export const PaymentsView = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [statementOpen, setStatementOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const hasLoadedRef = useRef(false);
@@ -363,6 +366,8 @@ export const PaymentsView = ({
         remaining_amount?: number;
         conversation_id?: number | null;
         newly_conciliado?: boolean;
+        client_notified?: boolean;
+        client_notice_skipped?: string | null;
         promise?: PaymentPromiseResult | null;
         assigned?: boolean;
         assigned_agent_id?: number | null;
@@ -463,6 +468,11 @@ export const PaymentsView = ({
         toast.success(`Pago de ${formatPaymentField(nextPayment.client_name)} aprobado`);
       } else {
         toast.success("Pago rechazado");
+      }
+
+      if (action === "approve") {
+        const gap = paymentConfirmationGapMessage(payload.client_notice_skipped);
+        if (gap) toast.warning(gap);
       }
     } catch (updateError) {
       startTransition(() => {
@@ -695,18 +705,29 @@ export const PaymentsView = ({
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
           {currentAgent && canReviewPayments ? (
-            <Button
-              type="button"
-              onClick={() => {
-                setEditorMode("create");
-                setEditingPayment(null);
-                setEditorOpen(true);
-              }}
-              className="w-full cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto"
-              aria-label="Registrar pago manual">
-              <Plus className="mr-2 size-4" aria-hidden="true" />
-              Registrar pago manual
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStatementOpen(true)}
+                className="w-full cursor-pointer sm:w-auto"
+                aria-label="Conciliar con estado de cuenta">
+                <FileSpreadsheet className="mr-2 size-4" aria-hidden="true" />
+                Estado de cuenta
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setEditorMode("create");
+                  setEditingPayment(null);
+                  setEditorOpen(true);
+                }}
+                className="w-full cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto"
+                aria-label="Registrar pago manual">
+                <Plus className="mr-2 size-4" aria-hidden="true" />
+                Registrar pago manual
+              </Button>
+            </>
           ) : null}
           <Button
             type="button"
@@ -802,6 +823,13 @@ export const PaymentsView = ({
           if (!open) setManualPayment(null);
         }}
         onConfirm={handleConfirmManual}
+      />
+
+      <PaymentsStatementDialog
+        open={statementOpen}
+        agentId={currentAgent?.id ?? null}
+        onOpenChange={setStatementOpen}
+        onCompleted={() => void loadPayments("refresh")}
       />
 
       <PaymentsSaeConcileDialog

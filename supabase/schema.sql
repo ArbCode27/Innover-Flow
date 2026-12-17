@@ -720,6 +720,21 @@ CREATE TABLE IF NOT EXISTS public.organization_sae_accounts (
 CREATE INDEX IF NOT EXISTS organization_sae_accounts_org_active_idx
   ON public.organization_sae_accounts (organization_id, is_active, sort_order);
 
+CREATE TABLE IF NOT EXISTS public.organization_statement_banks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  receptor_bank text NOT NULL,
+  aliases text[] NOT NULL DEFAULT '{}',
+  read_mode text NOT NULL CHECK (read_mode IN ('encabezado', 'solo_tabla')),
+  requires_account_number boolean NOT NULL DEFAULT false,
+  is_verifiable boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, receptor_bank)
+);
+CREATE INDEX IF NOT EXISTS organization_statement_banks_org_idx
+  ON public.organization_statement_banks (organization_id, is_verifiable);
+
 -- -----------------------------------------------------------------------------
 -- 16b. TABLA: DISPOSITIVOS DE LA APP MÓVIL (tokens Expo Push)
 -- POST /api/app/devices hace UPSERT por UNIQUE (organization_id, push_token).
@@ -965,7 +980,7 @@ DECLARE
   t text;
   all_tables text[] := ARRAY[
     'organizations', 'organization_members', 'organization_integrations',
-    'organization_payment_methods',
+    'organization_payment_methods', 'organization_sae_accounts', 'organization_statement_banks',
     'agents', 'clients', 'conversations', 'messages', 'tickets', 'field_tickets',
     'technicians', 'ticket_categories', 'app_devices', 'labels',
     'quick_replies', 'crm_settings', 'crm_settings_history', 'conversation_history',

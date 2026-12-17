@@ -28,6 +28,18 @@ const resolvePaymentMonth = (paymentDate: string | null | undefined) => {
   return MONTH_FORMATTER.format(targetDate).toUpperCase();
 };
 
+export const paymentConfirmationGapMessage = (
+  skipped: string | null | undefined,
+) => {
+  if (skipped === "missing_conversation") {
+    return "No hay un chat para enviar la confirmación al cliente.";
+  }
+  if (skipped === "send_failed") {
+    return "No se pudo enviar la confirmación al cliente.";
+  }
+  return null;
+};
+
 export const buildPaymentSuccessMessage = (input: {
   template: string | null | undefined;
   paymentDate: string | null | undefined;
