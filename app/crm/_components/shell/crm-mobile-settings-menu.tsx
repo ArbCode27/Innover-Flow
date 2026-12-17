@@ -11,6 +11,7 @@ import {
   Store,
   Tags,
   Ticket,
+  Cable,
   Users,
   Wallet,
 } from "lucide-react";
@@ -37,6 +38,7 @@ const SETTINGS_ITEMS: Array<{ id: CrmView; label: string; icon: typeof Users }> 
   { id: "franchises", label: "Franquicias", icon: Store },
   { id: "payments", label: "Pagos", icon: Wallet },
   { id: "tickets", label: "Tickets", icon: Ticket },
+  { id: "installations", label: "Instalaciones", icon: Cable },
   { id: "technicians", label: "Técnicos", icon: HardHat },
   { id: "notifications", label: "Monitoreo", icon: Activity },
   { id: "quick-replies", label: "Respuestas rápidas", icon: MessageSquareQuote },

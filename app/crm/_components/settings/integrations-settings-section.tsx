@@ -809,7 +809,7 @@ const SmartOltCard = ({
             <div>
               <CardTitle className="text-base font-semibold">SmartOLT</CardTitle>
               <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
-                Diagnóstico óptico en vivo, búsqueda de ONUs y monitoreo de incidencias PON exclusivo para esta sucursal.
+                Diagnóstico óptico, monitoreo PON y promesa de 48 horas al conciliar en SAE. Con Wispro se usa la promesa nativa.
               </p>
             </div>
           </div>
@@ -885,11 +885,11 @@ const SmartOltCard = ({
               </DialogHeader>
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="smartolt-base-url">Subdominio o URL de SmartOLT</Label>
+                  <Label htmlFor="smartolt-base-url">URL de SmartOLT</Label>
                   <Input
                     id="smartolt-base-url"
                     value={baseUrl}
-                    placeholder="ej. mi-empresa o https://mi-empresa.smartolt.com"
+                    placeholder="https://<subdominio>.smartolt.com"
                     onChange={(event) => setBaseUrl(event.target.value)}
                   />
                   <p className="text-[11px] text-muted-foreground">
@@ -897,22 +897,25 @@ const SmartOltCard = ({
                   </p>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="smartolt-token">API Key (X-Token)</Label>
+                  <Label htmlFor="smartolt-token">API Key (solo escritura)</Label>
                   <Input
                     id="smartolt-token"
                     type="password"
                     autoComplete="new-password"
                     value={apiKey}
                     onChange={(event) => setApiKey(event.target.value)}
-                    placeholder="Token de acceso SmartOLT..."
+                    placeholder="X-Token de SmartOLT"
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    La clave se guarda cifrada y no se vuelve a mostrar. Hace falta permiso de escritura.
+                  </p>
                 </div>
               </div>
               <DialogFooter>
                 <CrmButton
                   onClick={() => void handleSave()}
                   disabled={isSaving || !apiKey || !baseUrl}>
-                  {isSaving ? "Validando…" : "Validar y conectar"}
+                  {isSaving ? "Verificando…" : "Guardar y verificar"}
                 </CrmButton>
               </DialogFooter>
             </DialogContent>

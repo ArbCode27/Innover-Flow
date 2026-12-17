@@ -25,6 +25,7 @@ interface FieldTicketReassignDialogProps {
   open: boolean;
   technicians: Technician[];
   count?: number;
+  title?: string;
   onOpenChange: (open: boolean) => void;
   onReassign: (employeeId: string | null) => Promise<void>;
 }
@@ -33,6 +34,7 @@ export const FieldTicketReassignDialog = ({
   open,
   technicians,
   count = 1,
+  title,
   onOpenChange,
   onReassign,
 }: FieldTicketReassignDialogProps) => {
@@ -44,6 +46,8 @@ export const FieldTicketReassignDialog = ({
     try {
       await onReassign(employeeId === UNASSIGNED ? null : employeeId);
       onOpenChange(false);
+    } catch {
+      return;
     } finally {
       setIsSubmitting(false);
     }
@@ -54,7 +58,7 @@ export const FieldTicketReassignDialog = ({
       <DialogContent className={CRM_DIALOG}>
         <DialogHeader>
           <DialogTitle>
-            {count > 1 ? `Reasignar ${count} tickets` : "Reasignar ticket"}
+            {title || (count > 1 ? `Reasignar ${count} tickets` : "Reasignar ticket")}
           </DialogTitle>
         </DialogHeader>
         <div className="mt-4">

@@ -22,6 +22,7 @@ import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-registe
 import { getSupabaseAdmin } from "@/app/api/crm/_lib/supabase-admin";
 import { resolveBillingSystem } from "@/app/crm/_lib/billing-system";
 import { buildPaymentSuccessMessage } from "@/app/crm/_lib/payment-success-message";
+import type { PaymentPromiseResult } from "@/lib/payment-promise";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 
 const bodySchema = z
@@ -257,6 +258,8 @@ export const POST = async (request: NextRequest) => {
       payment = { ...payment, wispro_client_id: input.wisproClientId };
     }
     let saeWarning: string | null = null;
+    let newlyConciliado = false;
+    let promise: PaymentPromiseResult | null = null;
     if (input.system === "wispro") {
       const credentialOrg = connections.wisproOrganizationId;
       if (!credentialOrg) {
@@ -271,7 +274,10 @@ export const POST = async (request: NextRequest) => {
     } else if (input.approveInCrm) {
       // SAE: approve CRM only after a successful /pagos/conciliados call.
       try {
-        payment = await conciliateSaePayment(supabase, payment);
+        const conciliation = await conciliateSaePayment(supabase, payment);
+        payment = conciliation.payment;
+        newlyConciliado = conciliation.newlyConciliado;
+        promise = conciliation.promise;
         const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
         if (!snapshot.conciliadoAt) {
           saeWarning =
@@ -341,7 +347,13 @@ export const POST = async (request: NextRequest) => {
       })
       .eq("id", message.id);
 
-    return NextResponse.json({ ok: true, payment, saeWarning });
+    return NextResponse.json({
+      ok: true,
+      payment,
+      saeWarning,
+      newly_conciliado: input.system === "sae" ? newlyConciliado : undefined,
+      promise: input.system === "sae" ? promise : null,
+    });
   } catch (error) {
     if (error instanceof CrmAuthError) {
       return NextResponse.json(

@@ -22,6 +22,7 @@ import {
   Store,
   Tags,
   Ticket,
+  Cable,
   Users,
   Wallet,
 } from "lucide-react";
@@ -92,6 +93,7 @@ const icons = {
   franchises: Store,
   payments: Wallet,
   tickets: Ticket,
+  installations: Cable,
   technicians: HardHat,
   notifications: Activity,
   incidents: AlertTriangle,

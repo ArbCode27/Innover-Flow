@@ -116,7 +116,12 @@ export const POST = async (req: NextRequest) => {
         const approved = await approveCrmPaymentManual(supabase, payment);
         if (approved) payment = approved;
       }
-      ok.push({ id: item.id, payment: withSnapshot(payment) });
+      ok.push({
+        id: item.id,
+        newly_conciliado: item.newlyConciliado,
+        promise: item.promise,
+        payment: withSnapshot(payment),
+      });
     }
 
     return NextResponse.json({

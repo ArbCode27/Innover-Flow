@@ -1,4 +1,11 @@
+"use client";
+
+import { ZoomIn } from "lucide-react";
 import Image from "next/image";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { CRM_FOCUS_RING } from "../../_lib/crm-theme";
+import { ImageZoomDialog } from "./image-zoom-dialog";
 
 interface ImageMessageProps {
   src: string;
@@ -9,6 +16,7 @@ interface ImageMessageProps {
 const GENERIC_CAPTIONS = new Set(["imagen", "image"]);
 
 export const ImageMessage = ({ src, caption }: ImageMessageProps) => {
+  const [isZoomOpen, setIsZoomOpen] = useState(false);
   const trimmedCaption = caption?.trim();
   const visibleCaption =
     trimmedCaption && !GENERIC_CAPTIONS.has(trimmedCaption.toLowerCase())
@@ -18,12 +26,14 @@ export const ImageMessage = ({ src, caption }: ImageMessageProps) => {
 
   return (
     <>
-      <a
-        href={src}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crm-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-[#0f1117]"
-        aria-label="Abrir imagen en una pestaña nueva">
+      <button
+        type="button"
+        className={cn(
+          CRM_FOCUS_RING,
+          "group relative block cursor-zoom-in rounded-2xl",
+        )}
+        onClick={() => setIsZoomOpen(true)}
+        aria-label="Ampliar imagen">
         <Image
           src={src}
           alt={altText}
@@ -32,14 +42,24 @@ export const ImageMessage = ({ src, caption }: ImageMessageProps) => {
           unoptimized
           className="max-h-80 w-auto max-w-[min(19rem,72vw)] rounded-2xl object-contain sm:max-w-80"
         />
-      </a>
+        <span className="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-black/65 text-white opacity-90 shadow-sm transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100">
+          <ZoomIn className="size-4" aria-hidden="true" />
+        </span>
+      </button>
 
       {visibleCaption ? (
-        <p
-          className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed opacity-80">
+        <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed opacity-80">
           {visibleCaption}
         </p>
       ) : null}
+
+      <ImageZoomDialog
+        open={isZoomOpen}
+        src={src}
+        alt={altText}
+        caption={visibleCaption}
+        onOpenChange={setIsZoomOpen}
+      />
     </>
   );
 };

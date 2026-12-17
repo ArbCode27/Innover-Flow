@@ -36,6 +36,7 @@ import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-registe
 import { isIntegrationConnected } from "@/app/api/crm/_lib/organization-integrations";
 import { resolvePaymentBillingSystem } from "@/app/crm/_lib/billing-system";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
+import type { PaymentPromiseResult } from "@/lib/payment-promise";
 
 type PaymentWithLatestInvoice = Awaited<
   ReturnType<typeof listCrmPayments>
@@ -547,6 +548,8 @@ export async function PATCH(req: NextRequest) {
       }
 
       let payment = currentPayment;
+      let newlyConciliado: boolean | undefined;
+      let promise: PaymentPromiseResult | null = null;
       if (system === "wispro") {
         const registered = await registerWisproPayment(
           supabase,
@@ -557,21 +560,24 @@ export async function PATCH(req: NextRequest) {
         payment = registered;
       } else {
         // SAE: only /pagos/conciliados — never /pagos/reportes.
-        const conciliado = await conciliateSaePayment(
+        // La promesa SmartOLT no corre en Wispro.
+        const conciliation = await conciliateSaePayment(
           supabase,
           currentPayment,
         );
-        const snapshot = readSaePaymentSnapshot(conciliado.receipt_metadata);
+        const snapshot = readSaePaymentSnapshot(conciliation.payment.receipt_metadata);
         if (!snapshot.conciliadoAt) {
           throw new SaePaymentSyncError(
             snapshot.error || "SAE no concilió el pago",
             409,
-            conciliado,
+            conciliation.payment,
           );
         }
-        const approved = await approveCrmPaymentManual(supabase, conciliado);
+        const approved = await approveCrmPaymentManual(supabase, conciliation.payment);
         if (!approved) throw new Error("No se pudo aprobar el pago");
         payment = approved;
+        newlyConciliado = conciliation.newlyConciliado;
+        promise = conciliation.promise;
       }
 
       const ownership = await applyPaymentReviewOwnership(supabase, {
@@ -602,6 +608,8 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         payment,
+        newly_conciliado: newlyConciliado,
+        promise,
         conversation_id: ownership.conversationId,
         assigned: ownership.assigned,
         assigned_agent_id: ownership.agentId,

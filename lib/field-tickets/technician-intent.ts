@@ -5,7 +5,33 @@ const DETAIL_REQUEST_RE =
   /\b(ficha|detalle|detalles|foto(?:s)?(?:\s+de)?(?:\s+la)?\s*fachada|fachada|ubicaci[oó]n|direcci[oó]n|mapa)\b/i;
 
 const LIST_REQUEST_RE =
-  /\b(mis\s+(tickets|casos|visitas)|pendientes|qu[eé]\s+tengo|listado|cola)\b/i;
+  /\b(mis\s+(tickets|casos|visitas|instalaciones)|pendientes|qu[eé]\s+tengo|listado|cola|instalaciones|instalar|ruta|tickets)\b/i;
+
+const INSTALLATION_QUEUE_RE =
+  /\b(instalaciones|instalar|orden(?:es|es)?\s+de\s+instalaci[oó]n)\b/i;
+const TICKET_QUEUE_RE = /\b(tickets?|soporte|fallas?)\b/i;
+const TODAY_RE = /\bhoy\b/i;
+const TOMORROW_RE = /\bmañana\b/i;
+
+export type TechnicianQueue = "all" | "tickets" | "installations";
+export type TechnicianTemporal = "today" | "tomorrow" | null;
+
+export const parseTechnicianQueueIntent = (
+  text: string | null | undefined,
+): { queue: TechnicianQueue; temporal: TechnicianTemporal } => {
+  const raw = String(text || "");
+  const wantsInstallations = INSTALLATION_QUEUE_RE.test(raw);
+  const wantsTickets = TICKET_QUEUE_RE.test(raw);
+  let queue: TechnicianQueue = "all";
+  if (wantsInstallations && !wantsTickets) queue = "installations";
+  else if (wantsTickets && !wantsInstallations) queue = "tickets";
+  const temporal: TechnicianTemporal = TOMORROW_RE.test(raw)
+    ? "tomorrow"
+    : TODAY_RE.test(raw)
+      ? "today"
+      : null;
+  return { queue, temporal };
+};
 
 export const looksLikeCloseIntent = (text: string | null | undefined) =>
   CLOSE_WITHOUT_DETAIL_RE.test(String(text || "").trim());

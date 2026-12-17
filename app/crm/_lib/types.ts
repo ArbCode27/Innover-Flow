@@ -106,6 +106,7 @@ export type CrmView =
   | "franchises"
   | "payments"
   | "tickets"
+  | "installations"
   | "technicians"
   | "notifications"
   | "labels"

@@ -17,6 +17,7 @@ export const CRM_NAV_ITEMS: Array<{
   { id: "franchises", label: "Franquicias" },
   { id: "payments", label: "Pagos" },
   { id: "tickets", label: "Tickets" },
+  { id: "installations", label: "Instalaciones" },
   { id: "technicians", label: "Técnicos" },
   { id: "labels", label: "Etiquetas" },
   { id: "agents", label: "Agentes" },

@@ -13,6 +13,7 @@ import { generateClientAppPassword } from "@/lib/client-auth-utils";
 import { CRM_DIALOG, CRM_SURFACES } from "../../_lib/crm-theme";
 import { formatClientDocument } from "../../_lib/client-profile-utils";
 import type { Client, Ticket } from "../../_lib/types";
+import { ClientOnuPanel } from "./client-onu-panel";
 import { CrmButton } from "../shared/crm-button";
 import { StatusBadge } from "../shared/status-badge";
 
@@ -105,17 +106,9 @@ export const ClientDetailDialog = ({
                 : "Acceso deshabilitado"
             }
           />
-          {client.onu?.sn ? (
-            <DetailRow
-              label="ONU"
-              value={`${client.onu.sn}${
-                client.onu.board != null && client.onu.port != null
-                  ? ` · Board ${client.onu.board} / Puerto ${client.onu.port}`
-                  : ""
-              }${client.onu.status ? ` · ${client.onu.status}` : ""}`}
-            />
-          ) : null}
         </dl>
+
+        <ClientOnuPanel clientId={client.id} />
 
         <DialogFooter className="gap-2 sm:gap-0">
           <CrmButton type="button" variant="secondary" onClick={() => onOpenChange(false)}>

@@ -7,6 +7,7 @@ import {
 } from "@/lib/sae-cuentas";
 import type { CrmPayment } from "./crm-payments";
 import { getSupabaseAdmin } from "./supabase-admin";
+import { grantPaymentPromise } from "./payment-promises";
 import {
   getOrganizationSaeConfig,
   getSaeCuentasBancarias,
@@ -14,6 +15,10 @@ import {
   SaeApiError,
   searchSaeAbonados,
 } from "./sae-api";
+import {
+  shouldStartPromise,
+  type PaymentPromiseResult,
+} from "@/lib/payment-promise";
 
 export class SaePaymentSyncError extends Error {
   readonly status: number;
@@ -284,21 +289,29 @@ const resolveCuenta = async (
   return { payment, cuenta };
 };
 
+export type SaeConciliationResult = {
+  payment: CrmPayment;
+  newlyConciliado: boolean;
+  promise: PaymentPromiseResult | null;
+};
+
 /**
  * Envía el pago a SAE solo con `/v1/pagos/conciliados` (registra y concilia en un paso).
- * No usa `/v1/pagos/reportes`.
+ * No usa `/v1/pagos/reportes`. La promesa de 48 horas solo arranca en un éxito nuevo.
  */
 export const conciliateSaePayment = async (
   supabase: SupabaseClient,
   payment: CrmPayment,
   idCuba?: string | null,
-) => {
+): Promise<SaeConciliationResult> => {
   if (blockedStatus(payment)) {
     throw new SaePaymentSyncError("Este pago no se puede conciliar", 409);
   }
 
   const initial = readSaePaymentSnapshot(payment.receipt_metadata);
-  if (initial.conciliadoAt || initial.stage === "conciliada") return payment;
+  if (initial.conciliadoAt || initial.stage === "conciliada") {
+    return { payment, newlyConciliado: false, promise: null };
+  }
 
   // Legacy path: already pushed via /reportes — SAE will reject a second write.
   if (initial.registroAt && !initial.conciliadoAt) {
@@ -367,7 +380,7 @@ export const conciliateSaePayment = async (
       response,
     });
 
-    return writeSaeMetadata(supabase, current.id, {
+    const conciliado = await writeSaeMetadata(supabase, current.id, {
       sae_stage: "conciliada",
       sae_id_contrato: idContrato,
       sae_abonado_id: resolved.abonadoId,
@@ -380,6 +393,10 @@ export const conciliateSaePayment = async (
       sae_conciliado_error: null,
       sae_registro_error: null,
     });
+
+    const start = shouldStartPromise({ ok: true, newly_conciliado: true });
+    const promise = start ? await grantPaymentPromise(supabase, conciliado) : null;
+    return { payment: conciliado, newlyConciliado: true, promise };
   } catch (error) {
     const message = saeErrorMessage(error, "No se pudo conciliar el pago");
     logSaeConciliado("error", {
@@ -410,7 +427,12 @@ export const conciliateSaePayment = async (
 };
 
 export type SaeBatchConcileResult = {
-  ok: Array<{ id: string; payment: CrmPayment }>;
+  ok: Array<{
+    id: string;
+    payment: CrmPayment;
+    newlyConciliado: boolean;
+    promise: PaymentPromiseResult | null;
+  }>;
   failed: Array<{ id: string; error: string; payment?: CrmPayment; code?: string }>;
 };
 
@@ -431,7 +453,12 @@ export const conciliateSaePaymentsBatch = async (
       options?.idCubaByPayment?.[payment.id] || options?.idCuba || null;
     try {
       const updated = await conciliateSaePayment(supabase, payment, idCuba);
-      ok.push({ id: payment.id, payment: updated });
+      ok.push({
+        id: payment.id,
+        payment: updated.payment,
+        newlyConciliado: updated.newlyConciliado,
+        promise: updated.promise,
+      });
     } catch (error) {
       failed.push({
         id: payment.id,

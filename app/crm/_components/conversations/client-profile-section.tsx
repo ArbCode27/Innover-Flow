@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { OnuStatusCard } from "@/components/OnuStatusCard";
+import { ClientOnuPanel } from "../clients/client-onu-panel";
 
 interface ClientProfileSectionProps {
   client: Client;
@@ -471,6 +472,24 @@ export const ClientProfileSection = ({
             setFoundOnu(null);
             setSearchError(null);
             setIsLinkModalOpen(true);
+          }}
+        />
+        <ClientOnuPanel
+          clientId={client.id}
+          onChanged={(onus) => {
+            const first = onus[0];
+            const next: ClientOnu | null = first
+              ? {
+                  id: first.id,
+                  client_id: client.id,
+                  onu_external_id: first.onu_external_id,
+                  sn: first.sn || first.onu_external_id,
+                  status: first.status ?? null,
+                  board: first.board ?? null,
+                  port: first.port ?? null,
+                }
+              : null;
+            setCurrentOnu(next);
           }}
         />
       </div>

@@ -51,9 +51,11 @@ export {
   looksLikeCloseIntent,
   looksLikeDetailRequest,
   looksLikeListRequest,
+  parseTechnicianQueueIntent,
   observationLooksSufficient,
   shouldSkipDetailFastPath,
 } from "./technician-intent";
+export type { TechnicianQueue, TechnicianTemporal } from "./technician-intent";
 export {
   FIELD_TICKET_PRIORITY_RANK,
   compareFieldTicketsByPriorityThenSchedule,

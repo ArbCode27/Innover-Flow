@@ -59,11 +59,12 @@ export const POST = async (
       return NextResponse.json({ error: "Pago no encontrado" }, { status: 404 });
     }
 
-    let updated = await conciliateSaePayment(
+    const conciliation = await conciliateSaePayment(
       supabase,
       payment,
       parsed.data.id_cuba,
     );
+    let updated = conciliation.payment;
 
     if (parsed.data.approve) {
       const approved = await approveCrmPaymentManual(supabase, updated);
@@ -72,6 +73,8 @@ export const POST = async (
 
     return NextResponse.json({
       ok: true,
+      newly_conciliado: conciliation.newlyConciliado,
+      promise: conciliation.promise,
       payment: withSnapshot(updated),
     });
   } catch (error) {

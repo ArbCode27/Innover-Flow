@@ -23,7 +23,9 @@ import { PaymentsView } from "../payments/payments-view";
 import { TechniciansView } from "../technicians/technicians-view";
 import { FranchisesView } from "../franchises/franchises-view";
 import { FieldTicketsView } from "../tickets/field-tickets-view";
+import { InstallationsView } from "../installations/installations-view";
 import { useFieldTickets } from "../../_hooks/use-field-tickets";
+import { useInstallationOrders } from "../../_hooks/use-installation-orders";
 import {
   isOpenFieldTicketStatus,
   resolveTicketConversationId,
@@ -92,6 +94,11 @@ export const CrmShell = () => {
     [crm.filteredMyAssignedConversations, franchiseQuery],
   );
   const fieldTickets = useFieldTickets(
+    Boolean(auth.agent),
+    auth.agent?.organization_id,
+    franchiseQuery,
+  );
+  const installationOrders = useInstallationOrders(
     Boolean(auth.agent),
     auth.agent?.organization_id,
     franchiseQuery,
@@ -391,6 +398,25 @@ export const CrmShell = () => {
               <TechniciansView
                 organizationRole={auth.organizationRole}
                 franchiseOrganizationId={franchiseQuery}
+              />
+            ) : null}
+            {activeView === "installations" &&
+            isViewAllowed("installations", auth.agent, auth.organizationRole) ? (
+              <InstallationsView
+                orders={installationOrders.orders}
+                technicians={fieldTickets.technicians}
+                isLoading={installationOrders.isLoading}
+                error={installationOrders.error}
+                onRefresh={installationOrders.refresh}
+                onCreate={installationOrders.createOrder}
+                onEdit={installationOrders.editOrder}
+                onFinalize={installationOrders.finalizeOrder}
+                onReassign={installationOrders.reassignOrder}
+                onDelete={installationOrders.deleteOrder}
+                onBulkReassign={installationOrders.bulkReassign}
+                onBulkDelete={installationOrders.bulkDelete}
+                onGetOrder={installationOrders.getOrder}
+                onUploadFacade={installationOrders.uploadFacade}
               />
             ) : null}
             {activeView === "tickets" && isViewAllowed("tickets", auth.agent, auth.organizationRole) ? (

@@ -24,6 +24,7 @@ import {
 import { CRM_KNOWN_PAYMENT_BANKS } from "../../_lib/payments";
 import { saeSearchQuery } from "../../_lib/sae-abonado-query";
 import type { Client, Message, WisproSearchResult } from "../../_lib/types";
+import { promiseResultMessage, type PaymentPromiseResult } from "@/lib/payment-promise";
 import { wisproService } from "../../_lib/wispro-service";
 
 type SaeChoice = {
@@ -316,13 +317,21 @@ export const PaymentReceiptDialog = ({
         ok?: boolean;
         error?: string;
         saeWarning?: string | null;
+        promise?: PaymentPromiseResult | null;
       };
       if (!response.ok || payload.ok === false) {
         throw new Error(payload.error || "No se pudo registrar el pago");
       }
       onRegistered(message.id);
       if (payload.saeWarning) toast.warning(payload.saeWarning);
-      else toast.success(system === "wispro" ? "Pago registrado en Wispro" : "Pago registrado en SAE");
+      else if (system === "sae" && approveInCrm) {
+        const extra = promiseResultMessage(payload.promise);
+        toast.success(
+          extra ? `Pago conciliado y aprobado. ${extra}` : "Pago conciliado y aprobado",
+        );
+      } else {
+        toast.success(system === "wispro" ? "Pago registrado en Wispro" : "Pago registrado en SAE");
+      }
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo registrar el pago");

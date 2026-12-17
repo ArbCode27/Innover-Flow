@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { FileSpreadsheet, Info, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  conciliationSuccessToast,
+  type PaymentPromiseResult,
+} from "@/lib/payment-promise";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
 import type {
   CrmPayment,
@@ -31,6 +36,7 @@ import { PaymentsEditorDialog, type PaymentEditorValues } from "./payments-edito
 import { PaymentsManualDialog } from "./payments-manual-dialog";
 import { PaymentsSaeConcileDialog } from "./payments-sae-concile-dialog";
 import { PaymentsStats } from "./payments-stats";
+import { PaymentsPromisesPanel } from "./payments-promises-panel";
 import { PaymentsTable } from "./payments-table";
 
 const PAGE_SIZE = 25;
@@ -356,6 +362,8 @@ export const PaymentsView = ({
         approve_kind?: string;
         remaining_amount?: number;
         conversation_id?: number | null;
+        newly_conciliado?: boolean;
+        promise?: PaymentPromiseResult | null;
         assigned?: boolean;
         assigned_agent_id?: number | null;
         assign_skip_reason?: string | null;
@@ -443,6 +451,13 @@ export const PaymentsView = ({
       if (action === "approve_manual") {
         toast.success(
           `Pago de ${formatPaymentField(nextPayment.client_name)} aprobado manualmente, sin el sistema de facturación`,
+        );
+      } else if (action === "approve" && typeof payload.newly_conciliado === "boolean") {
+        toast.success(
+          conciliationSuccessToast({
+            clientName: nextPayment.client_name,
+            promise: payload.promise,
+          }),
         );
       } else if (action === "approve") {
         toast.success(`Pago de ${formatPaymentField(nextPayment.client_name)} aprobado`);
@@ -622,6 +637,49 @@ export const PaymentsView = ({
     }
   };
 
+  const paymentsList = (
+    <>
+      {error ? (
+        <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-100">
+          {error}
+        </p>
+      ) : null}
+
+      {isLoading ? (
+        <LoadingState label="Cargando pagos..." />
+      ) : (
+        <>
+          <PaymentsTable
+            payments={payments}
+            updatingId={updatingId}
+            canReviewPayments={canReviewPayments}
+            saeConnected={saeConnected}
+            onApprove={handleApprove}
+            onApproveManual={(paymentId) => {
+              const payment = payments.find((item) => item.id === paymentId) ?? null;
+              setManualPayment(payment);
+            }}
+            onReject={handleReject}
+            onConcileSae={setSaeConcilePayment}
+            onEdit={(payment) => {
+              setEditorMode("edit");
+              setEditingPayment(payment);
+              setEditorOpen(true);
+            }}
+            onOpenChat={onOpenClientChat}
+          />
+          <PaymentsPagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            isLoading={isRefreshing}
+            onPageChange={setPage}
+          />
+        </>
+      )}
+    </>
+  );
+
   return (
     <div className={`crm-scrollbar min-h-0 flex-1 overflow-y-auto p-4 md:p-6`}>
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -716,43 +774,24 @@ export const PaymentsView = ({
           onClearFilters={handleClearFilters}
         />
 
-        {error ? (
-          <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-100">
-            {error}
-          </p>
-        ) : null}
-
-        {isLoading ? (
-          <LoadingState label="Cargando pagos..." />
+        {saeConnected ? (
+          <Tabs defaultValue="pagos">
+            <TabsList aria-label="Pagos y promesas">
+              <TabsTrigger value="pagos">Pagos</TabsTrigger>
+              <TabsTrigger value="promesas">Promesas</TabsTrigger>
+            </TabsList>
+            <TabsContent value="pagos" className="space-y-5">
+              {paymentsList}
+            </TabsContent>
+            <TabsContent value="promesas" className="min-w-0">
+              <PaymentsPromisesPanel
+                franchiseOrganizationId={franchiseOrganizationId}
+                agentId={currentAgent?.id ?? null}
+              />
+            </TabsContent>
+          </Tabs>
         ) : (
-          <>
-            <PaymentsTable
-              payments={payments}
-              updatingId={updatingId}
-              canReviewPayments={canReviewPayments}
-              saeConnected={saeConnected}
-              onApprove={handleApprove}
-              onApproveManual={(paymentId) => {
-                const payment = payments.find((item) => item.id === paymentId) ?? null;
-                setManualPayment(payment);
-              }}
-              onReject={handleReject}
-              onConcileSae={setSaeConcilePayment}
-              onEdit={(payment) => {
-                setEditorMode("edit");
-                setEditingPayment(payment);
-                setEditorOpen(true);
-              }}
-              onOpenChat={onOpenClientChat}
-            />
-            <PaymentsPagination
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={total}
-              isLoading={isRefreshing}
-              onPageChange={setPage}
-            />
-          </>
+          paymentsList
         )}
       </div>
 

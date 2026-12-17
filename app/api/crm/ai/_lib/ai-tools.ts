@@ -207,7 +207,11 @@ export const FINALIZE_MY_TICKET_TOOL = "finalize_my_ticket";
 export const GET_TECHNICIAN_ASSIGNED_TICKETS_TOOL =
   "get_technician_assigned_tickets";
 
-export const listMyPendingTicketsArgsSchema = z.object({});
+export const listMyPendingTicketsArgsSchema = z.object({
+  queue: z.enum(["all", "tickets", "installations"]).optional(),
+  temporal: z.enum(["today", "tomorrow"]).optional(),
+  scope: z.enum(["pending", "done"]).optional(),
+});
 
 export const getMyTicketDetailArgsSchema = z.object({
   public_id: z.number().int().positive().optional(),
@@ -228,8 +232,16 @@ export const TECHNICIAN_TOOL_DECLARATIONS = [
   {
     name: LIST_MY_PENDING_TICKETS_TOOL,
     description:
-      "Lista los casos pendientes asignados al técnico identificado. Devuelve texto con nombre, título y ubicación. Sin fotos. Si delivered=true no escribas más texto.",
-    parameters: { type: "object", properties: {}, required: [] },
+      "Lista la cola del técnico: tickets de soporte e instalaciones. queue=all|tickets|installations (default all). Si pide solo instalaciones, queue=installations. Si pide solo tickets o soporte, queue=tickets. temporal=today|tomorrow si dice hoy o mañana. scope=pending|done. Un solo texto, sin fotos. Si delivered=true no escribas más texto.",
+    parameters: {
+      type: "object",
+      properties: {
+        queue: { type: "string", enum: ["all", "tickets", "installations"] },
+        temporal: { type: "string", enum: ["today", "tomorrow"] },
+        scope: { type: "string", enum: ["pending", "done"] },
+      },
+      required: [],
+    },
   },
   {
     name: GET_MY_TICKET_DETAIL_TOOL,

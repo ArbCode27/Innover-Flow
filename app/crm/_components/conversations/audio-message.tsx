@@ -1,9 +1,16 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ChevronDown, Pause, Play } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { CRM_FOCUS_RING } from "../../_lib/crm-theme";
+import { CRM_FOCUS_RING, CRM_MENU, CRM_MENU_ITEM } from "../../_lib/crm-theme";
 
 interface AudioMessageProps {
   src: string;
@@ -12,6 +19,29 @@ interface AudioMessageProps {
 }
 
 const WAVEFORM_BARS = 36;
+const PLAYBACK_RATES = [1, 1.5, 2] as const;
+const AUDIO_RATE_STORAGE_KEY = "crm-audio-playback-rate";
+const AUDIO_RATE_EVENT = "crm-audio-playback-rate";
+
+type PlaybackRate = (typeof PLAYBACK_RATES)[number];
+
+let rememberedPlaybackRate: PlaybackRate = 1;
+
+const isPlaybackRate = (value: number): value is PlaybackRate =>
+  value === 1 || value === 1.5 || value === 2;
+
+const formatPlaybackRate = (rate: PlaybackRate) => (rate === 1.5 ? "1.5×" : `${rate}×`);
+
+const applyPlaybackRate = (audio: HTMLAudioElement, rate: PlaybackRate) => {
+  audio.playbackRate = rate;
+  audio.preservesPitch = true;
+};
+
+const publishPlaybackRate = (rate: PlaybackRate) => {
+  rememberedPlaybackRate = rate;
+  window.sessionStorage.setItem(AUDIO_RATE_STORAGE_KEY, String(rate));
+  window.dispatchEvent(new CustomEvent<PlaybackRate>(AUDIO_RATE_EVENT, { detail: rate }));
+};
 
 const formatAudioTime = (value: number) => {
   if (!Number.isFinite(value) || value <= 0) return "0:00";
@@ -43,6 +73,7 @@ export const AudioMessage = ({ src, caption }: AudioMessageProps) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
   const bars = useMemo(() => createWaveform(src), [src]);
   const trimmedCaption = caption?.trim();
   const visibleCaption =
@@ -55,6 +86,34 @@ export const AudioMessage = ({ src, caption }: AudioMessageProps) => {
   const durationLabel = duration
     ? formatAudioTime(isPlaying ? remaining : duration)
     : "--:--";
+
+  useEffect(() => {
+    const stored = Number(window.sessionStorage.getItem(AUDIO_RATE_STORAGE_KEY));
+    const initial = isPlaybackRate(stored) ? stored : rememberedPlaybackRate;
+    rememberedPlaybackRate = initial;
+    setPlaybackRate(initial);
+
+    const handleRateChange = (event: Event) => {
+      const rate = (event as CustomEvent<number>).detail;
+      if (!isPlaybackRate(rate)) return;
+      setPlaybackRate(rate);
+    };
+
+    window.addEventListener(AUDIO_RATE_EVENT, handleRateChange);
+    return () => window.removeEventListener(AUDIO_RATE_EVENT, handleRateChange);
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    applyPlaybackRate(audio, playbackRate);
+  }, [playbackRate]);
+
+  const handlePlaybackRateChange = (value: string) => {
+    const rate = Number(value);
+    if (!isPlaybackRate(rate)) return;
+    publishPlaybackRate(rate);
+  };
 
   const handleSeekTo = (nextTime: number) => {
     const audio = audioRef.current;
@@ -82,6 +141,7 @@ export const AudioMessage = ({ src, caption }: AudioMessageProps) => {
 
     if (audio.paused) {
       try {
+        applyPlaybackRate(audio, playbackRate);
         await audio.play();
         setIsPlaying(true);
       } catch {
@@ -96,8 +156,9 @@ export const AudioMessage = ({ src, caption }: AudioMessageProps) => {
 
   const handleLoadedMetadata = () => {
     const audio = audioRef.current;
-    if (!audio || !Number.isFinite(audio.duration)) return;
-    setDuration(audio.duration);
+    if (!audio) return;
+    if (Number.isFinite(audio.duration)) setDuration(audio.duration);
+    applyPlaybackRate(audio, playbackRate);
   };
 
   const handleTimeUpdate = () => {
@@ -222,6 +283,36 @@ export const AudioMessage = ({ src, caption }: AudioMessageProps) => {
             })}
           </div>
         </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                CRM_FOCUS_RING,
+                "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-slate-900 px-2 text-[11px] font-semibold tabular-nums text-white shadow-sm transition hover:bg-slate-800",
+              )}
+              aria-label={`Velocidad de reproducción ${formatPlaybackRate(playbackRate)}`}>
+              {formatPlaybackRate(playbackRate)}
+              <ChevronDown className="size-3 opacity-80" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className={cn(CRM_MENU, "min-w-28")}>
+            <DropdownMenuRadioGroup
+              value={String(playbackRate)}
+              onValueChange={handlePlaybackRateChange}>
+              {PLAYBACK_RATES.map((rate) => (
+                <DropdownMenuRadioItem
+                  key={rate}
+                  value={String(rate)}
+                  className={CRM_MENU_ITEM}
+                  aria-label={`Reproducir a ${formatPlaybackRate(rate)}`}>
+                  {formatPlaybackRate(rate)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <span className="shrink-0 rounded-lg bg-crm-accent/20 px-1.5 py-1 font-mono text-[11px] tabular-nums text-crm-accent-muted-foreground">
           {durationLabel}
