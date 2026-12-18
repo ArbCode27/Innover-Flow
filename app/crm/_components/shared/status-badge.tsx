@@ -25,6 +25,10 @@ const statusTones: Record<string, CrmBadgeTone> = {
   RECHAZADO: "red",
   DUPLICADO: "slate",
   ERROR: "red",
+  "Al día": "emerald",
+  "Con deuda": "amber",
+  Suspendido: "red",
+  Prospecto: "violet",
 };
 
 export const StatusBadge = ({ status }: StatusBadgeProps) => {

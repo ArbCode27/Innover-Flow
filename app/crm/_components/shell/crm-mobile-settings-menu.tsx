@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import {
   Activity,
+  AlertTriangle,
   Gauge,
   Bot,
   HardHat,
@@ -41,6 +42,7 @@ const SETTINGS_ITEMS: Array<{ id: CrmView; label: string; icon: typeof Users }> 
   { id: "installations", label: "Instalaciones", icon: Cable },
   { id: "technicians", label: "Técnicos", icon: HardHat },
   { id: "notifications", label: "Monitoreo", icon: Activity },
+  { id: "incidents", label: "Incidencias", icon: AlertTriangle },
   { id: "quick-replies", label: "Respuestas rápidas", icon: MessageSquareQuote },
   { id: "labels", label: "Etiquetas", icon: Tags },
   { id: "agents", label: "Agentes", icon: Bot },

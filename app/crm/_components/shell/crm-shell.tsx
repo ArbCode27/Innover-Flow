@@ -8,6 +8,7 @@ import { useCrmAuth } from "../../_hooks/use-crm-auth";
 import { useCrmData } from "../../_hooks/use-crm-data";
 import type { Agent, CrmView } from "../../_lib/types";
 import {
+  getAllowedViews,
   getDefaultViewForAgent,
   isViewAllowed,
 } from "../../_lib/crm-permissions";
@@ -37,6 +38,9 @@ import { NotificationsView } from "../notifications/notifications-view";
 import { FranchiseScopeBar } from "./franchise-scope-bar";
 import { CrmAppearanceHydrator } from "./crm-appearance-hydrator";
 import { CrmMobileNav, CrmSidebar } from "./crm-sidebar";
+import { CrmHeader } from "./crm-header";
+import { CrmCommandPalette } from "./crm-command-palette";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { parseCrmAccentId, type CrmAccentId, type CrmColorMode } from "../../_lib/crm-accents";
 
 export const CrmShell = () => {
@@ -44,6 +48,13 @@ export const CrmShell = () => {
   const auth = useCrmAuth();
   const crm = useCrmData(auth.agent);
   const [franchiseId, setFranchiseId] = useState("all");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem("crm-sidebar-collapsed");
+    if (stored === "1") setIsSidebarCollapsed(true);
+  }, []);
   const selectedFranchiseId =
     crm.scope?.isRoot && crm.scope.franchises.some((item) => item.id === franchiseId)
       ? franchiseId
@@ -170,8 +181,25 @@ export const CrmShell = () => {
     activeView === "conversations" || activeView === "my-conversations";
   const shouldHideMobileNav =
     isConversationView && crm.selectedConversationId !== null;
+  const unreadCount = scopedConversations.reduce(
+    (total, conversation) => total + (conversation.unread || 0),
+    0,
+  );
+  const allowedViews = getAllowedViews(auth.agent, auth.organizationRole);
+  const handleToggleSidebar = () => {
+    setIsSidebarCollapsed((current) => {
+      const next = !current;
+      window.localStorage.setItem("crm-sidebar-collapsed", next ? "1" : "0");
+      return next;
+    });
+  };
+  const handleOpenConversation = (conversationId: number) => {
+    setActiveView("conversations");
+    void crm.selectConversation(conversationId);
+  };
 
   return (
+    <TooltipProvider>
     <main className={`flex h-full gap-2 overflow-hidden p-2 md:gap-3 md:p-3 ${CRM_SURFACES.page}`}>
       <CrmAppearanceHydrator
         agent={auth.agent}
@@ -182,8 +210,11 @@ export const CrmShell = () => {
         organization={auth.organization}
         organizations={auth.organizations}
         organizationRole={auth.organizationRole}
+        agents={crm.agents}
         activeView={activeView}
         myAssignedCount={crm.myActiveAssignedCount}
+        collapsed={isSidebarCollapsed}
+        onToggleCollapsed={handleToggleSidebar}
         onSelectView={handleSelectView}
         onToggleStatus={auth.updateStatus}
         onLogout={auth.logout}
@@ -194,6 +225,22 @@ export const CrmShell = () => {
         className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
           shouldHideMobileNav ? "pb-0" : "pb-24"
         } md:pb-0`}>
+        <CrmHeader
+          agent={auth.agent}
+          organization={auth.organization}
+          activeView={activeView}
+          unreadCount={unreadCount}
+          assignedCount={crm.myActiveAssignedCount}
+          hiddenOnMobile={shouldHideMobileNav}
+          onOpenSearch={() => setIsSearchOpen(true)}
+          onOpenNotifications={() =>
+            handleSelectView(
+              isViewAllowed("notifications", auth.agent, auth.organizationRole)
+                ? "notifications"
+                : getDefaultViewForAgent(auth.agent, auth.organizationRole),
+            )
+          }
+        />
         {crm.scope?.isRoot && crm.scope.franchises.length ? (
           <FranchiseScopeBar
             franchises={crm.scope.franchises}
@@ -523,6 +570,16 @@ export const CrmShell = () => {
           onSelectView={handleSelectView}
         />
       ) : null}
+      <CrmCommandPalette
+        open={isSearchOpen}
+        onOpenChange={setIsSearchOpen}
+        allowedViews={allowedViews}
+        clients={scopedClients}
+        conversations={scopedConversations}
+        onSelectView={handleSelectView}
+        onOpenConversation={handleOpenConversation}
+      />
     </main>
+    </TooltipProvider>
   );
 };

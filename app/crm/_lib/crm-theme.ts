@@ -15,7 +15,7 @@ export const CRM_SURFACES = {
   textPrimary: "text-slate-900 dark:text-slate-100",
   textSecondary: "text-slate-600 dark:text-slate-300",
   textMuted: "text-slate-500 dark:text-slate-400",
-  textLabel: "text-slate-500 dark:text-slate-600",
+  textLabel: "text-slate-500 dark:text-slate-400",
   textHeading: "text-slate-700 dark:text-slate-300",
   placeholder: "placeholder:text-slate-500",
 } as const;

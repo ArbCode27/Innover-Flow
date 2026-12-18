@@ -17,7 +17,7 @@ const PerformerCard = ({
   name: string;
   detail: string;
 }) => (
-  <div className={`flex items-center gap-3.5 rounded-2xl p-4 ${CRM_SURFACES.elevated}`}>
+  <div className={`crm-card-lift flex items-center gap-3.5 rounded-2xl p-4 ${CRM_SURFACES.elevated}`}>
     <div
       className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${iconClassName}`}>
       <Icon className="size-5" />

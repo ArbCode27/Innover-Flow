@@ -33,7 +33,7 @@ export const OfficeDeptCard = ({
   stats: OfficeDepartmentStats | null;
   isLoading?: boolean;
 }) => (
-  <Card className={`rounded-2xl border-0 xl:col-span-3 ${CRM_SURFACES.elevated}`}>
+  <Card className={`crm-card-lift rounded-2xl border-0 ${CRM_SURFACES.elevated}`}>
     <CardHeader className="pb-2">
       <div className="flex items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold">

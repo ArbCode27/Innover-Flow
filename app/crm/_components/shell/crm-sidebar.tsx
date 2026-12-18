@@ -2,29 +2,13 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  Activity,
-  AlertTriangle,
-  Bot,
   Building2,
   Check,
-  ChartNoAxesCombined,
-  Gauge,
-  HardHat,
-  Headphones,
-  History,
-  Inbox,
+  ChevronsLeft,
+  ChevronsRight,
   Layers,
-  MessageSquareQuote,
   LogOut,
   Plus,
-  Radio,
-  Settings2,
-  Store,
-  Tags,
-  Ticket,
-  Cable,
-  Users,
-  Wallet,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -47,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { CrmButton } from "../shared/crm-button";
 import { CRM_MENU, CRM_MENU_ITEM, CRM_PANEL, CRM_SURFACES } from "../../_lib/crm-theme";
 import { CRM_NAV_ITEMS } from "../../_lib/constants";
+import { CRM_NAV_GROUPS, CRM_NAV_ICONS } from "../../_lib/crm-nav";
 import { PUBLIC_BILLING_PLANS } from "@/lib/billing/plans";
 import {
   getFilteredNavItems,
@@ -60,6 +45,7 @@ import type {
   OrganizationRole,
 } from "../../_lib/types";
 import { AvatarInitials } from "../shared/avatar-initials";
+import { AvatarStack } from "../shared/avatar-stack";
 import { StatusBadge } from "../shared/status-badge";
 import { CrmNavItem } from "./crm-nav-item";
 import { CrmThemeToggle } from "./crm-theme-toggle";
@@ -69,8 +55,11 @@ interface CrmSidebarProps {
   organization: Organization | null;
   organizations: OrganizationAccess[];
   organizationRole?: OrganizationRole | null;
+  agents?: Agent[];
   activeView: CrmView;
   myAssignedCount?: number;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
   onSelectView: (view: CrmView) => void;
   onToggleStatus: () => void;
   onLogout: () => void;
@@ -82,40 +71,16 @@ interface CrmSidebarProps {
   ) => Promise<Organization | unknown>;
 }
 
-const icons = {
-  dashboard: ChartNoAxesCombined,
-  usage: Gauge,
-  conversations: Headphones,
-  "my-conversations": Inbox,
-  history: History,
-  "quick-replies": MessageSquareQuote,
-  clients: Users,
-  franchises: Store,
-  payments: Wallet,
-  tickets: Ticket,
-  installations: Cable,
-  technicians: HardHat,
-  notifications: Activity,
-  incidents: AlertTriangle,
-  labels: Tags,
-  agents: Bot,
-  settings: Settings2,
-} as const;
-
-const MOBILE_PRIMARY_NAV_ITEMS: CrmView[] = [
-  "dashboard",
-  "conversations",
-  "my-conversations",
-  "history",
-];
-
 export const CrmSidebar = ({
   agent,
   organization,
   organizations,
   organizationRole,
+  agents = [],
   activeView,
   myAssignedCount = 0,
+  collapsed = false,
+  onToggleCollapsed,
   onSelectView,
   onToggleStatus,
   onLogout,
@@ -131,6 +96,21 @@ export const CrmSidebar = ({
       ? items
       : items.filter((item) => item.id !== "franchises");
   }, [agent, organization?.parent_organization_id, organizationRole]);
+  const visibleIds = useMemo(
+    () => new Set(visibleNavItems.map((item) => item.id)),
+    [visibleNavItems],
+  );
+  const groupedNav = useMemo(
+    () =>
+      CRM_NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.views
+          .filter((view) => visibleIds.has(view))
+          .map((view) => visibleNavItems.find((item) => item.id === view))
+          .filter((item): item is (typeof visibleNavItems)[number] => Boolean(item)),
+      })).filter((group) => group.items.length),
+    [visibleIds, visibleNavItems],
+  );
   const [isCreateOrgOpen, setIsCreateOrgOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgPlan, setNewOrgPlan] = useState("profesional");
@@ -184,85 +164,147 @@ export const CrmSidebar = ({
   return (
     <>
       <aside
-        className={`hidden h-full min-h-0 w-16 shrink-0 flex-col items-center py-4 md:flex ${CRM_PANEL}`}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="mb-5 flex size-10 items-center justify-center overflow-hidden rounded-2xl bg-crm-accent text-crm-accent-foreground outline-none ring-offset-2 focus-visible:ring-2 focus-visible:ring-crm-accent shadow-sm"
-              aria-label={`Organización actual: ${organization?.name || "sin seleccionar"}`}
-              title={organization?.name || "Organización"}>
-              {organization?.logo_url ? (
-                <img
-                  src={organization.logo_url}
-                  alt={organization.name}
-                  className="size-full object-cover"
-                />
-              ) : (
-                <Layers className="size-5" aria-hidden="true" />
-              )}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="start" className={`w-64 ${CRM_MENU}`}>
-            <DropdownMenuLabel>Organizaciones</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {organizations.map((item) => (
-              <DropdownMenuItem
-                key={item.id}
-                className={CRM_MENU_ITEM}
-                onClick={() => void onSwitchOrganization(item.id)}>
-                {item.logo_url ? (
+        className={`hidden h-full min-h-0 shrink-0 flex-col py-3 md:flex ${CRM_PANEL} ${
+          collapsed ? "w-[4.5rem] items-center px-2" : "w-64 px-3"
+        }`}>
+        <div className={`mb-4 flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex size-10 items-center justify-center overflow-hidden rounded-2xl bg-crm-accent text-crm-accent-foreground shadow-sm outline-none ring-offset-2 focus-visible:ring-2 focus-visible:ring-crm-accent"
+                aria-label={`Organización actual: ${organization?.name || "sin seleccionar"}`}
+                title={organization?.name || "Organización"}>
+                {organization?.logo_url ? (
                   <img
-                    src={item.logo_url}
-                    alt=""
-                    className="size-4 rounded-full object-cover"
+                    src={organization.logo_url}
+                    alt={organization.name}
+                    className="size-full object-cover"
                   />
                 ) : (
-                  <Building2 className="size-4" aria-hidden="true" />
+                  <Layers className="size-5" aria-hidden="true" />
                 )}
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                {item.id === organization?.id ? (
-                  <Check className="size-4 text-crm-accent" aria-hidden="true" />
-                ) : null}
-              </DropdownMenuItem>
-            ))}
-
-            {onCreateOrganization ? (
-              <>
-                <DropdownMenuSeparator />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="start" className={`w-64 ${CRM_MENU}`}>
+              <DropdownMenuLabel>Organizaciones</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {organizations.map((item) => (
                 <DropdownMenuItem
-                  className={`${CRM_MENU_ITEM} font-medium text-crm-accent hover:text-crm-accent`}
-                  onClick={handleOpenCreateOrg}>
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>Crear nueva organización</span>
+                  key={item.id}
+                  className={CRM_MENU_ITEM}
+                  onClick={() => void onSwitchOrganization(item.id)}>
+                  {item.logo_url ? (
+                    <img
+                      src={item.logo_url}
+                      alt=""
+                      className="size-4 rounded-full object-cover"
+                    />
+                  ) : (
+                    <Building2 className="size-4" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {item.id === organization?.id ? (
+                    <Check className="size-4 text-crm-accent" aria-hidden="true" />
+                  ) : null}
                 </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              ))}
 
-        <nav className="flex flex-1 flex-col gap-1" aria-label="Navegación CRM">
-          {visibleNavItems.map((item) => (
-            <CrmNavItem
-              key={item.id}
-              icon={icons[item.id]}
-              label={item.label}
-              view={item.id}
-              isActive={activeView === item.id}
-              badgeCount={item.id === "my-conversations" ? myAssignedCount : 0}
-              onSelect={onSelectView}
-            />
+              {onCreateOrganization ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className={`${CRM_MENU_ITEM} font-medium text-crm-accent hover:text-crm-accent`}
+                    onClick={handleOpenCreateOrg}>
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Crear nueva organización</span>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {collapsed ? null : (
+            <div className="min-w-0 flex-1">
+              <p className={`truncate text-sm font-semibold tracking-tight ${CRM_SURFACES.textPrimary}`}>
+                {organization?.name || "CRM"}
+              </p>
+              <p className={`truncate text-[11px] ${CRM_SURFACES.textMuted}`}>
+                Espacio de trabajo
+              </p>
+            </div>
+          )}
+        </div>
+
+        <nav
+          className="crm-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
+          aria-label="Navegación CRM">
+          {groupedNav.map((group) => (
+            <div key={group.id} className="space-y-1">
+              {collapsed ? null : (
+                <p className={`px-2 text-[10px] font-semibold uppercase tracking-[0.16em] ${CRM_SURFACES.textLabel}`}>
+                  {group.label}
+                </p>
+              )}
+              {group.items.map((item) => (
+                <CrmNavItem
+                  key={item.id}
+                  icon={CRM_NAV_ICONS[item.id]}
+                  label={item.label}
+                  view={item.id}
+                  isActive={activeView === item.id}
+                  collapsed={collapsed}
+                  badgeCount={item.id === "my-conversations" ? myAssignedCount : 0}
+                  onSelect={onSelectView}
+                />
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="mt-auto flex flex-col items-center gap-2">
-          <CrmThemeToggle />
+        <div className={`mt-3 flex flex-col gap-2 ${collapsed ? "items-center" : ""}`}>
+          {collapsed ? null : (
+            <div className="rounded-2xl bg-white/40 px-2.5 py-2 dark:bg-white/[0.04]">
+              <p className={`mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] ${CRM_SURFACES.textLabel}`}>
+                Equipo
+              </p>
+              <AvatarStack
+                people={agents
+                  .filter((item) => item.status !== "inactive")
+                  .map((item) => ({
+                    name: item.name,
+                    initials: item.initials,
+                    color: item.avatar_color,
+                    bg: item.avatar_bg,
+                  }))}
+              />
+            </div>
+          )}
+          <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"}`}>
+            <CrmThemeToggle />
+            {onToggleCollapsed ? (
+              <CrmButton
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                onClick={onToggleCollapsed}
+                aria-label={collapsed ? "Expandir barra lateral" : "Contraer barra lateral"}>
+                {collapsed ? (
+                  <ChevronsRight className="size-4" />
+                ) : (
+                  <ChevronsLeft className="size-4" />
+                )}
+              </CrmButton>
+            ) : null}
+          </div>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crm-accent"
+                className={`flex items-center gap-2 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crm-accent ${
+                  collapsed ? "justify-center" : ""
+                }`}
                 title="Abrir menú de agente"
                 aria-label="Abrir menú de agente">
                 <AvatarInitials
@@ -272,6 +314,16 @@ export const CrmSidebar = ({
                   bg={agent.avatar_bg}
                   size="md"
                 />
+                {collapsed ? null : (
+                  <span className="min-w-0 text-left">
+                    <span className={`block truncate text-xs font-medium ${CRM_SURFACES.textPrimary}`}>
+                      {agent.name}
+                    </span>
+                    <span className={`block truncate text-[11px] ${CRM_SURFACES.textMuted}`}>
+                      {agent.status === "online" ? "En línea" : "Cambiar estado"}
+                    </span>
+                  </span>
+                )}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="right" align="end" className={`w-60 ${CRM_MENU}`}>
@@ -303,7 +355,6 @@ export const CrmSidebar = ({
         </div>
       </aside>
 
-      {/* Modal para crear una nueva organización */}
       <Dialog open={isCreateOrgOpen} onOpenChange={setIsCreateOrgOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -411,7 +462,7 @@ export const CrmMobileNav = ({
       aria-label="Navegación móvil CRM">
       <div className="mx-auto flex max-w-screen-sm items-center justify-between gap-1">
         {primaryViews.map((view) => {
-          const Icon = icons[view];
+          const Icon = CRM_NAV_ICONS[view];
           const label = CRM_NAV_ITEMS.find((item) => item.id === view)?.label || view;
           const isActive = activeView === view;
           const badgeCount = view === "my-conversations" ? myAssignedCount : 0;

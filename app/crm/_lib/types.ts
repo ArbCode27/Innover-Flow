@@ -109,6 +109,7 @@ export type CrmView =
   | "installations"
   | "technicians"
   | "notifications"
+  | "incidents"
   | "labels"
   | "agents"
   | "settings";

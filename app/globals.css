@@ -6,17 +6,17 @@
 :root {
   /* Updated color tokens to match telecom design brief */
   --background: oklch(1 0 0);
-  --foreground: oklch(0.35 0 0);
-  --card: oklch(0.98 0 0);
-  --card-foreground: oklch(0.35 0 0);
+  --foreground: oklch(0.28 0.01 255);
+  --card: oklch(0.995 0.002 255);
+  --card-foreground: oklch(0.28 0.01 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.35 0 0);
+  --popover-foreground: oklch(0.28 0.01 255);
   --primary: oklch(0.55 0.15 200);
   --primary-foreground: oklch(1 0 0);
   --secondary: var(--crm-accent-muted);
   --secondary-foreground: var(--crm-accent-muted-fg);
-  --muted: oklch(0.98 0 0);
-  --muted-foreground: oklch(0.35 0 0);
+  --muted: oklch(0.97 0.006 255);
+  --muted-foreground: oklch(0.48 0.02 255);
   --accent: var(--crm-accent-muted);
   --accent-foreground: var(--crm-accent-muted-fg);
   --destructive: oklch(0.6 0.2 30);
@@ -50,11 +50,15 @@
   --crm-accent-muted-fg: oklch(0.42 0.05 255);
   --crm-ring: oklch(0.78 0.045 255);
   --crm-canvas: oklch(0.965 0.012 255);
-  --crm-glass: oklch(1 0 0 / 0.64);
-  --crm-glass-strong: oklch(1 0 0 / 0.78);
-  --crm-glass-border: oklch(1 0 0 / 0.58);
-  --crm-glass-shadow: 0 12px 40px oklch(0.4 0.03 255 / 0.08);
+  --crm-glass: oklch(1 0 0 / 0.72);
+  --crm-glass-strong: oklch(1 0 0 / 0.86);
+  --crm-glass-border: oklch(0.92 0.01 255 / 0.8);
+  --crm-glass-shadow: 0 1px 2px oklch(0.4 0.03 255 / 0.04), 0 12px 32px oklch(0.4 0.03 255 / 0.08);
   --crm-dialog: oklch(0.995 0.004 255);
+  --crm-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --crm-success: oklch(0.62 0.14 160);
+  --crm-warning: oklch(0.75 0.14 75);
+  --crm-danger: oklch(0.62 0.18 25);
 }
 
 .dark {
@@ -103,11 +107,15 @@
   --crm-accent-muted-fg: oklch(0.86 0.03 255);
   --crm-ring: oklch(0.7 0.05 255);
   --crm-canvas: oklch(0.16 0.02 255);
-  --crm-glass: oklch(0.2 0.02 255 / 0.55);
-  --crm-glass-strong: oklch(0.22 0.02 255 / 0.78);
-  --crm-glass-border: oklch(1 0 0 / 0.1);
-  --crm-glass-shadow: 0 12px 40px oklch(0 0 0 / 0.28);
+  --crm-glass: oklch(0.2 0.02 255 / 0.62);
+  --crm-glass-strong: oklch(0.22 0.02 255 / 0.82);
+  --crm-glass-border: oklch(1 0 0 / 0.08);
+  --crm-glass-shadow: 0 1px 2px oklch(0 0 0 / 0.2), 0 16px 40px oklch(0 0 0 / 0.28);
   --crm-dialog: oklch(0.21 0.02 255);
+  --crm-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --crm-success: oklch(0.74 0.14 160);
+  --crm-warning: oklch(0.8 0.13 80);
+  --crm-danger: oklch(0.7 0.16 25);
 }
 
 html[data-crm-accent="rose"] {
@@ -263,6 +271,8 @@ html.dark[data-crm-accent="teal"] {
   --color-crm-accent-muted: var(--crm-accent-muted);
   --color-crm-accent-muted-foreground: var(--crm-accent-muted-fg);
   --color-crm-ring: var(--crm-ring);
+  --ease-crm: var(--crm-ease);
+  --shadow-crm: var(--crm-glass-shadow);
 }
 
 @layer base {
@@ -297,6 +307,103 @@ html.dark[data-crm-accent="teal"] {
     box-shadow: var(--crm-glass-shadow);
     backdrop-filter: blur(28px) saturate(1.4);
     -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  }
+
+  .crm-card-lift {
+    transition:
+      transform 280ms var(--crm-ease),
+      box-shadow 280ms var(--crm-ease),
+      border-color 280ms var(--crm-ease);
+  }
+
+  .crm-card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 1px 2px oklch(0.4 0.03 255 / 0.05),
+      0 16px 36px oklch(0.4 0.03 255 / 0.12);
+  }
+
+  .dark .crm-card-lift:hover {
+    box-shadow:
+      0 1px 2px oklch(0 0 0 / 0.24),
+      0 18px 40px oklch(0 0 0 / 0.36);
+  }
+
+  .crm-skeleton {
+    position: relative;
+    overflow: hidden;
+    background: color-mix(in oklab, var(--muted) 88%, var(--crm-accent) 12%);
+  }
+
+  .crm-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, white 55%, transparent),
+      transparent
+    );
+    transform: translateX(-100%);
+    animation: crm-shimmer 1.4s var(--crm-ease) infinite;
+  }
+
+  .dark .crm-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, white 12%, transparent),
+      transparent
+    );
+  }
+
+  .crm-pulse-dot {
+    position: relative;
+  }
+
+  .crm-pulse-dot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--crm-accent) 55%, transparent);
+    animation: crm-pulse 1.8s var(--crm-ease) infinite;
+    z-index: -1;
+  }
+
+  @keyframes crm-shimmer {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes crm-pulse {
+    0% {
+      transform: scale(0.85);
+      opacity: 0.7;
+    }
+    70% {
+      transform: scale(1.35);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1.35);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .crm-card-lift,
+    .crm-card-lift:hover {
+      transition: none;
+      transform: none;
+    }
+
+    .crm-skeleton::after,
+    .crm-pulse-dot::after {
+      animation: none;
+    }
   }
 
   @media (prefers-reduced-transparency: reduce) {

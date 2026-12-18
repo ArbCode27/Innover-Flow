@@ -22,6 +22,7 @@ import {
 } from "@/lib/field-tickets";
 import type { TicketCategory } from "@/lib/ticket-categories";
 import { FieldTicketsTable } from "./field-tickets-table";
+import { FieldTicketsPipeline } from "./field-tickets-pipeline";
 import { FieldTicketFormDialog } from "./field-ticket-form-dialog";
 import { FieldTicketDetailDialog } from "./field-ticket-detail-dialog";
 import { FieldTicketFinalizeDialog } from "./field-ticket-finalize-dialog";
@@ -164,6 +165,8 @@ export const FieldTicketsView = ({
           Crear ticket
         </Button>
       </div>
+
+      <FieldTicketsPipeline tickets={tickets} />
 
       <div className="mb-4 flex flex-col gap-3">
         <Tabs value={statusTab} onValueChange={(value) => setStatusTab(value as StatusTab)}>

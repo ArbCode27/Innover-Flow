@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Pencil, Smartphone, Trash2 } from "lucide-react";
+import { Eye, MoreHorizontal, Pencil, Smartphone, Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -10,7 +10,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
 import { formatClientDocument } from "../../_lib/client-profile-utils";
 import type { Client, Ticket } from "../../_lib/types";
 import { AvatarInitials } from "../shared/avatar-initials";
@@ -99,8 +105,12 @@ export const ClientsTable = ({
                     <TableCell className={CRM_SURFACES.textSecondary}>
                       {client.franquicia?.trim() || "—"}
                     </TableCell>
-                    <TableCell className={CRM_SURFACES.textSecondary}>
-                      {client.account || "—"}
+                    <TableCell>
+                      {client.account ? (
+                        <StatusBadge status={client.account} />
+                      ) : (
+                        <span className={CRM_SURFACES.textMuted}>—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       {isAppEnabled ? (
@@ -130,37 +140,39 @@ export const ClientsTable = ({
                       />
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-1.5">
-                        <CrmButton
-                          type="button"
-                          variant="secondary"
-                          className="h-8 px-2.5"
-                          onClick={() => onView(client)}
-                          aria-label={`Ver ${client.name}`}
-                        >
-                          <Eye className="size-3.5" aria-hidden="true" />
-                          <span className="sr-only sm:not-sr-only sm:ml-1.5">Ver</span>
-                        </CrmButton>
-                        <CrmButton
-                          type="button"
-                          variant="secondary"
-                          className="h-8 px-2.5"
-                          onClick={() => onEdit(client)}
-                          aria-label={`Editar ${client.name}`}
-                        >
-                          <Pencil className="size-3.5" aria-hidden="true" />
-                          <span className="sr-only sm:not-sr-only sm:ml-1.5">Editar</span>
-                        </CrmButton>
-                        <CrmButton
-                          type="button"
-                          variant="secondary"
-                          className="h-8 px-2.5 text-destructive hover:text-destructive"
-                          onClick={() => onDelete(client)}
-                          aria-label={`Eliminar ${client.name}`}
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                          <span className="sr-only sm:not-sr-only sm:ml-1.5">Eliminar</span>
-                        </CrmButton>
+                      <div className="flex justify-end">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <CrmButton
+                              type="button"
+                              variant="secondary"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`Acciones de ${client.name}`}>
+                              <MoreHorizontal className="size-4" aria-hidden="true" />
+                            </CrmButton>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className={CRM_MENU}>
+                            <DropdownMenuItem
+                              className={CRM_MENU_ITEM}
+                              onClick={() => onView(client)}>
+                              <Eye className="size-4" aria-hidden="true" />
+                              Ver ficha
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className={CRM_MENU_ITEM}
+                              onClick={() => onEdit(client)}>
+                              <Pencil className="size-4" aria-hidden="true" />
+                              Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className={`${CRM_MENU_ITEM} text-destructive`}
+                              onClick={() => onDelete(client)}>
+                              <Trash2 className="size-4" aria-hidden="true" />
+                              Eliminar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </TableCell>
                   </TableRow>

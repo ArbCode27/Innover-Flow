@@ -11,7 +11,10 @@ export const LoadingState = ({
   className = "",
 }: LoadingStateProps) => (
   <div
-    className={`flex h-full min-h-48 items-center justify-center gap-3 text-sm ${CRM_SURFACES.textMuted} ${className}`}>
+    className={`flex h-full min-h-48 items-center justify-center gap-3 text-sm ${CRM_SURFACES.textMuted} ${className}`}
+    role="status"
+    aria-live="polite"
+    aria-busy="true">
     <Spinner className="size-4" />
     {label}
   </div>

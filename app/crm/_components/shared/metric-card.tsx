@@ -24,7 +24,7 @@ export const MetricCard = ({
   icon: Icon,
   tone = "blue",
 }: MetricCardProps) => (
-  <article className={`rounded-2xl p-4 ${CRM_SURFACES.elevated} ${CRM_SURFACES.textPrimary}`}>
+  <article className={`crm-card-lift rounded-2xl p-4 ${CRM_SURFACES.elevated} ${CRM_SURFACES.textPrimary}`}>
     <div className="flex items-start justify-between">
       <div>
         <p className={`text-xs ${CRM_SURFACES.textMuted}`}>{title}</p>
