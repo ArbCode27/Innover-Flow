@@ -31,6 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { OnuStatusCard } from "@/components/OnuStatusCard";
 import { ClientOnuPanel } from "../clients/client-onu-panel";
+import { SaeOnuChatControls } from "./sae-onu-chat-controls";
 
 interface ClientProfileSectionProps {
   client: Client;
@@ -81,6 +82,7 @@ export const ClientProfileSection = ({
   const [saeProfile, setSaeProfile] = useState<SaeChatProfile | null>(null);
   const [saeNote, setSaeNote] = useState<string | null>(null);
   const [isLoadingSae, setIsLoadingSae] = useState(false);
+  const [onuRevision, setOnuRevision] = useState(0);
 
   useEffect(() => {
     setCurrentOnu(client.onu ?? null);
@@ -207,6 +209,9 @@ export const ClientProfileSection = ({
       ? saeProfile.hasDebt
       : Boolean(envoicingData?.hasDebt);
   const billingSource = wisproLinked ? "Wispro" : saeProfile ? "SAE" : null;
+  const saeLinked =
+    !wisproLinked &&
+    (Boolean(client.sae_abonado_id?.trim()) || Boolean(saeProfile));
 
   const handleRefreshLiveOnu = async () => {
     if (!currentOnu?.sn) return;
@@ -476,6 +481,7 @@ export const ClientProfileSection = ({
         />
         <ClientOnuPanel
           clientId={client.id}
+          showServiceActions={!saeLinked}
           onChanged={(onus) => {
             const first = onus[0];
             const next: ClientOnu | null = first
@@ -490,7 +496,14 @@ export const ClientProfileSection = ({
                 }
               : null;
             setCurrentOnu(next);
+            setOnuRevision((current) => current + 1);
           }}
+        />
+        <SaeOnuChatControls
+          clientId={client.id}
+          clientName={client.name}
+          saeLinked={saeLinked}
+          refreshToken={onuRevision}
         />
       </div>
 

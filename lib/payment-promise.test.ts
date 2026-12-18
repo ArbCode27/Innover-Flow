@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   canDisablePaymentPromise,
+  canShowSaeOnuChatControls,
   chunkOnuIds,
   evaluatePromiseCoverage,
   formatPromiseRemaining,
+  isOnuAdministrativelyActive,
   promiseRemainingIsUrgent,
   settlePromiseAfterSmartOltError,
   shouldStartPromise,
@@ -138,6 +140,28 @@ describe("canDisablePaymentPromise", () => {
     assert.equal(canDisablePaymentPromise("failed"), false);
     assert.equal(canDisablePaymentPromise("expired"), false);
     assert.equal(canDisablePaymentPromise("cancelled"), false);
+  });
+});
+
+describe("isOnuAdministrativelyActive", () => {
+  it("trata Online, Offline y sin estado como ONU activa", () => {
+    assert.equal(isOnuAdministrativelyActive("Online"), true);
+    assert.equal(isOnuAdministrativelyActive("Offline"), true);
+    assert.equal(isOnuAdministrativelyActive("LOS"), true);
+    assert.equal(isOnuAdministrativelyActive(null), true);
+  });
+
+  it("marca Disabled como ONU inhabilitada", () => {
+    assert.equal(isOnuAdministrativelyActive("Disabled"), false);
+    assert.equal(isOnuAdministrativelyActive("Inhabilitada"), false);
+  });
+});
+
+describe("canShowSaeOnuChatControls", () => {
+  it("pide cliente SAE y al menos una ONU", () => {
+    assert.equal(canShowSaeOnuChatControls({ saeLinked: true, onuCount: 1 }), true);
+    assert.equal(canShowSaeOnuChatControls({ saeLinked: true, onuCount: 0 }), false);
+    assert.equal(canShowSaeOnuChatControls({ saeLinked: false, onuCount: 1 }), false);
   });
 });
 

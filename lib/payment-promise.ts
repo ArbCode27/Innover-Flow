@@ -548,3 +548,26 @@ export const canDisablePaymentPromise = (status: PromiseStatus) =>
   status === "active" ||
   status === "partial" ||
   status === "kept_enabled";
+
+const compactOnuStatus = (status: string) =>
+  status
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+
+/**
+ * ONU habilitada en la OLT. Offline, LOS o Power fail siguen activas:
+ * el corte administrativo deja el estado en Disabled.
+ */
+export const isOnuAdministrativelyActive = (status?: string | null) => {
+  const key = compactOnuStatus(String(status || ""));
+  if (!key) return true;
+  return !key.includes("disabl") && !key.includes("inhabilit");
+};
+
+/** Controles del chat: cliente SAE con al menos una ONU vinculada. */
+export const canShowSaeOnuChatControls = (input: {
+  saeLinked: boolean;
+  onuCount: number;
+}) => input.saeLinked && input.onuCount > 0;

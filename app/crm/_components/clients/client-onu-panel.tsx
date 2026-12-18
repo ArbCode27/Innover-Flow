@@ -35,6 +35,7 @@ type PendingAction = {
 interface ClientOnuPanelProps {
   clientId: number;
   onChanged?: (onus: ClientOnuRow[]) => void;
+  showServiceActions?: boolean;
 }
 
 const confirmCopy: Record<
@@ -59,7 +60,11 @@ const confirmCopy: Record<
   },
 };
 
-export const ClientOnuPanel = ({ clientId, onChanged }: ClientOnuPanelProps) => {
+export const ClientOnuPanel = ({
+  clientId,
+  onChanged,
+  showServiceActions = true,
+}: ClientOnuPanelProps) => {
   const [onus, setOnus] = useState<ClientOnuRow[]>([]);
   const [externalId, setExternalId] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -194,28 +199,32 @@ export const ClientOnuPanel = ({ clientId, onChanged }: ClientOnuPanelProps) => 
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <CrmButton
-                  type="button"
-                  size="sm"
-                  variant="success"
-                  disabled={isSaving}
-                  aria-label={`Habilitar ONU ${onu.onu_external_id}`}
-                  onClick={() =>
-                    setPending({ kind: "enable", onuExternalId: onu.onu_external_id })
-                  }>
-                  Habilitar
-                </CrmButton>
-                <CrmButton
-                  type="button"
-                  size="sm"
-                  variant="danger"
-                  disabled={isSaving}
-                  aria-label={`Inhabilitar ONU ${onu.onu_external_id}`}
-                  onClick={() =>
-                    setPending({ kind: "disable", onuExternalId: onu.onu_external_id })
-                  }>
-                  Inhabilitar
-                </CrmButton>
+                {showServiceActions ? (
+                  <>
+                    <CrmButton
+                      type="button"
+                      size="sm"
+                      variant="success"
+                      disabled={isSaving}
+                      aria-label={`Habilitar ONU ${onu.onu_external_id}`}
+                      onClick={() =>
+                        setPending({ kind: "enable", onuExternalId: onu.onu_external_id })
+                      }>
+                      Habilitar
+                    </CrmButton>
+                    <CrmButton
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      disabled={isSaving}
+                      aria-label={`Inhabilitar ONU ${onu.onu_external_id}`}
+                      onClick={() =>
+                        setPending({ kind: "disable", onuExternalId: onu.onu_external_id })
+                      }>
+                      Inhabilitar
+                    </CrmButton>
+                  </>
+                ) : null}
                 <CrmButton
                   type="button"
                   size="sm"

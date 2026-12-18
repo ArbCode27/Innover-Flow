@@ -1353,7 +1353,7 @@ CREATE INDEX IF NOT EXISTS smartolt_onu_task_items_busy_idx
 CREATE TABLE IF NOT EXISTS public.payment_promises (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
-  payment_id uuid NOT NULL REFERENCES public.crm_payments(id) ON DELETE CASCADE,
+  payment_id uuid REFERENCES public.crm_payments(id) ON DELETE CASCADE,
   client_id bigint NOT NULL REFERENCES public.clients(id) ON DELETE CASCADE,
   status text NOT NULL CHECK (
     status IN (
@@ -1383,6 +1383,9 @@ CREATE INDEX IF NOT EXISTS payment_promises_org_status_idx
 CREATE UNIQUE INDEX IF NOT EXISTS payment_promises_one_open_per_client
   ON public.payment_promises (organization_id, client_id)
   WHERE status IN ('pending_enable', 'active', 'partial');
+-- Habilitación manual de 48 horas desde el chat, sin pago conciliado.
+ALTER TABLE public.payment_promises
+  ALTER COLUMN payment_id DROP NOT NULL;
 
 DO $$
 DECLARE
