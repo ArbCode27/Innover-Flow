@@ -90,6 +90,7 @@ export const ClientProfileSection = ({
 
   const wisproLinked = Boolean(client.wispro_id);
   const envoicingData = parseClientEnvoicing(client.envoicing);
+  const saeAbonadoId = client.sae_abonado_id?.trim() || "";
   const cedulaDigits = (
     client.cedula ||
     envoicingData?.cedula ||
@@ -97,7 +98,7 @@ export const ClientProfileSection = ({
   ).replace(/\D/g, "");
 
   useEffect(() => {
-    if (wisproLinked || cedulaDigits.length < 4) {
+    if (wisproLinked || (!saeAbonadoId && cedulaDigits.length < 4)) {
       setSaeProfile(null);
       setSaeNote(null);
       setIsLoadingSae(false);
@@ -110,8 +111,18 @@ export const ClientProfileSection = ({
 
     const loadSaeProfile = async () => {
       try {
+        const params = new URLSearchParams();
+        if (saeAbonadoId) params.set("abonadoId", saeAbonadoId);
+        if (cedulaDigits.length >= 4) params.set("cedula", cedulaDigits);
+        if (saeAbonadoId) {
+          void fetch("/api/crm/sae/refresh-billing", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clientId: client.id, force: true }),
+          }).catch(() => undefined);
+        }
         const response = await fetch(
-          `/api/crm/sae/profile?cedula=${encodeURIComponent(cedulaDigits)}`,
+          `/api/crm/sae/profile?${params.toString()}`,
           { cache: "no-store" },
         );
         const payload = (await response.json()) as {
@@ -148,7 +159,7 @@ export const ClientProfileSection = ({
     return () => {
       cancelled = true;
     };
-  }, [wisproLinked, cedulaDigits, client.id]);
+  }, [wisproLinked, saeAbonadoId, cedulaDigits, client.id]);
 
   const wisproLocation = wisproSnapshot
     ? [wisproSnapshot.city, wisproSnapshot.state].filter(Boolean).join(", ")
@@ -186,6 +197,7 @@ export const ClientProfileSection = ({
         : client.account,
   );
   const showSaeDebt = !wisproLinked && saeProfile;
+  const cachedCredit = envoicingData?.credit ?? 0;
   const debtLabel = wisproLinked
     ? envoicingData?.hasDebt
       ? formatClientDebt(envoicingData.debt)
@@ -193,15 +205,19 @@ export const ClientProfileSection = ({
     : showSaeDebt
       ? saeProfile.hasDebt && saeProfile.debt != null
         ? formatClientDebt(saeProfile.debt)
-        : saeProfile.debt == null
-          ? "—"
-          : "Sin deuda"
+        : saeProfile.credit != null && saeProfile.credit > 0
+          ? `Saldo a favor ${formatClientDebt(saeProfile.credit)}`
+          : saeProfile.debt == null
+            ? "—"
+            : "Sin deuda"
       : isLoadingSae
         ? "Consultando SAE…"
         : envoicingData
           ? envoicingData.hasDebt
             ? formatClientDebt(envoicingData.debt)
-            : "Sin deuda"
+            : cachedCredit > 0
+              ? `Saldo a favor ${formatClientDebt(cachedCredit)}`
+              : "Sin deuda"
           : "—";
   const debtHasBalance = wisproLinked
     ? Boolean(envoicingData?.hasDebt)
@@ -211,7 +227,7 @@ export const ClientProfileSection = ({
   const billingSource = wisproLinked ? "Wispro" : saeProfile ? "SAE" : null;
   const saeLinked =
     !wisproLinked &&
-    (Boolean(client.sae_abonado_id?.trim()) || Boolean(saeProfile));
+    (Boolean(saeAbonadoId) || Boolean(saeProfile));
 
   const handleRefreshLiveOnu = async () => {
     if (!currentOnu?.sn) return;

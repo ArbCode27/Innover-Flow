@@ -27,6 +27,7 @@ describe("mapSaeChatProfile", () => {
     assert.equal(profile.status, "Activo");
     assert.equal(profile.debt, 12.5);
     assert.equal(profile.hasDebt, true);
+    assert.equal(profile.credit, 0);
     assert.equal(profile.plan, "BASICO 200");
   });
 
@@ -40,6 +41,18 @@ describe("mapSaeChatProfile", () => {
     assert.equal(profile.status, "Suspendido");
     assert.equal(profile.hasDebt, false);
     assert.equal(profile.plan, null);
+  });
+
+  it("trata el saldo negativo de SAE como crédito y no como deuda", () => {
+    const profile = mapSaeChatProfile({
+      abonado: { estadoContrato: "ACTIVO" },
+      saldo: { saldoActual: "-20,00" },
+      servicios: [],
+    });
+
+    assert.equal(profile.debt, 0);
+    assert.equal(profile.hasDebt, false);
+    assert.equal(profile.credit, 20);
   });
 });
 

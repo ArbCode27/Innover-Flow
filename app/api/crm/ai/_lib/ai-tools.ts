@@ -323,4 +323,5 @@ Reglas:
 - No inventes monto, referencia ni banco.
 - Si hay varios matches Wispro, confirma cuál es antes del submit.
 - Si service_suspended=true: incentiva el pago y di que al registrar el comprobante el servicio se activa de forma inmediata. No digas "suspendido" si service_suspended=false.
+- En SAE un saldo negativo es saldo a favor. Si deuda_usd_crm es 0 y hay saldo_a_favor_usd, el cliente está al día.
 - Responde siempre en texto claro por el chat de la app (sin JSON).`;

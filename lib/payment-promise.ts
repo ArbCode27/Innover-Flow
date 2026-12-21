@@ -1,3 +1,5 @@
+import { saeOutstandingDebt } from "./sae-saldo.ts";
+
 /** Reglas puras de la promesa de pago de 48 horas (SAE + SmartOLT). */
 
 export const PROMISE_HOURS = 48;
@@ -10,8 +12,6 @@ export const BULK_STATUS_CHUNK_SIZE = 500;
 export const BULK_STATUS_MIN_INTERVAL_MS = 30_000;
 export const SWEEP_EXPIRED_LIMIT = 15;
 export const SWEEP_PENDING_ENABLE_LIMIT = 20;
-export const SWEEP_CRON_EXPIRED_LIMIT = 80;
-export const SWEEP_CRON_PENDING_ENABLE_LIMIT = 40;
 
 export const PROMISE_REASONS = [
   "pago_menor_a_mensualidad",
@@ -78,7 +78,7 @@ export const PROMISE_STATUS_LABELS: Record<PromiseStatus, string> = {
   pending_enable: "Encolada",
   active: "Activa",
   partial: "Parcial",
-  expired: "Vencida",
+  expired: "Promesa vencida",
   kept_enabled: "Habilitada",
   cancelled: "Cancelada",
   failed: "Fallida",
@@ -174,13 +174,28 @@ export const evaluatePromiseCoverage = (input: {
   };
 };
 
-/** La promesa solo arranca en el éxito nuevo de `/v1/pagos/conciliados`. */
-export const shouldStartPromise = (result: {
-  ok?: boolean;
-  newly_conciliado?: boolean | null;
-}) => result.ok === true && result.newly_conciliado === true;
+/** La promesa SmartOLT arranca cuando el pago queda completo en la tabla del CRM. */
+export const shouldStartPromiseOnRegister = (payment: {
+  status?: string | null;
+  wispro_client_id?: string | null;
+  amount?: number | null;
+  cedula?: string | null;
+  bank?: string | null;
+  transaction_code?: string | null;
+  client_name?: string | null;
+}) => {
+  if (String(payment.wispro_client_id || "").trim()) return false;
+  if (payment.status !== "EN_PROCESO" && payment.status !== "ERROR") return false;
+  return Boolean(
+    Number(payment.amount) > 0 &&
+      String(payment.cedula || "").replace(/\D/g, "") &&
+      String(payment.bank || "").trim() &&
+      String(payment.transaction_code || "").trim() &&
+      String(payment.client_name || "").trim(),
+  );
+};
 
-/** La promesa de SmartOLT aplica al conciliar en SAE. Con Wispro queda suspendida. */
+/** La promesa de SmartOLT aplica a pagos SAE. Con Wispro se usa la promesa nativa. */
 export const usesSmartOltPaymentPromise = (
   billingSystem: "wispro" | "sae" | null | undefined,
 ) => billingSystem === "sae";
@@ -483,17 +498,11 @@ export const readAccountStanding = (input: {
   const pending = active.some((invoice) =>
     isPendingInvoiceState(String(invoice.estado || "")),
   );
-  if (input.balance <= COVERAGE_TOLERANCE && confirmed && !pending) return "current";
-  return "debt";
-};
-
-const readFiniteBalance = (value: unknown): number | null => {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
+  const outstanding = saeOutstandingDebt(input.balance);
+  if (outstanding != null && outstanding <= COVERAGE_TOLERANCE && confirmed && !pending) {
+    return "current";
   }
-  if (typeof value !== "string") return null;
-  const parsed = Number.parseFloat(value.trim().replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
+  return "debt";
 };
 
 const balanceToCents = (amount: number) => Math.round(amount * 100);
@@ -501,14 +510,14 @@ const balanceToCents = (amount: number) => Math.round(amount * 100);
 export type PromiseExpiryDecision = "keep_enabled" | "disable" | "unconfirmed";
 
 /**
- * Al vencer las 48 horas: saldo cancelado o restante de hasta $0.80
- * mantiene el servicio. Un saldo mayor se inhabilita. Sin saldo confirmado
- * no se corta.
+ * Al vencer las 48 horas: saldo cancelado, crédito a favor o restante de
+ * hasta $0.80 mantiene el servicio. Un saldo mayor se inhabilita. Sin saldo
+ * confirmado no se corta. SAE envía el crédito como saldo negativo.
  */
 export const decidePromiseExpiry = (balance: unknown): PromiseExpiryDecision => {
-  const amount = readFiniteBalance(balance);
-  if (amount == null) return "unconfirmed";
-  if (balanceToCents(amount) <= balanceToCents(PROMISE_KEEP_ENABLED_MAX_BALANCE)) {
+  const debt = saeOutstandingDebt(balance);
+  if (debt == null) return "unconfirmed";
+  if (balanceToCents(debt) <= balanceToCents(PROMISE_KEEP_ENABLED_MAX_BALANCE)) {
     return "keep_enabled";
   }
   return "disable";
@@ -528,9 +537,29 @@ export const conciliationSuccessToast = (input: {
   promise?: PaymentPromiseResult | null;
 }) => {
   const name = String(input.clientName || "").trim() || "el cliente";
-  const base = `Pago de ${name} conciliado y aprobado`;
-  const extra = promiseResultMessage(input.promise);
-  return extra ? `${base}. ${extra}` : base;
+  return `Pago de ${name} conciliado y aprobado`;
+};
+
+export const expiredPromisesNotice = (count: number) => {
+  if (count <= 0) return null;
+  if (count === 1) {
+    return "Hay 1 promesa de pago vencida. Revísala para confirmar si el cliente pagó o si hay que cortar el servicio.";
+  }
+  return `Hay ${count} promesas de pago vencidas. Revísalas para confirmar si los clientes pagaron o si hay que cortar el servicio.`;
+};
+
+const remainingMs = (expiresAt: string, now: number) =>
+  new Date(expiresAt).getTime() - now;
+
+export const isPromiseExpired = (
+  expiresAt: string,
+  now: number,
+  status: PromiseStatus,
+) => {
+  if (status === "expired") return true;
+  if (!OPEN_PROMISE_STATUSES.includes(status)) return false;
+  const remaining = remainingMs(expiresAt, now);
+  return Number.isFinite(remaining) && remaining <= 0;
 };
 
 export const isPromiseReason = (value: string | null | undefined): value is PromiseReason =>
@@ -540,20 +569,19 @@ const PROMISE_REMAINING_STATUSES: readonly PromiseStatus[] = [
   "pending_enable",
   "active",
   "partial",
+  "expired",
 ];
 
 const PROMISE_URGENT_MS = 6 * 60 * 60 * 1000;
 
-const remainingMs = (expiresAt: string, now: number) =>
-  new Date(expiresAt).getTime() - now;
-
-/** Tiempo restante solo en encolada, activa y parcial. */
+/** Tiempo restante en encolada, activa, parcial y vencida. */
 export const formatPromiseRemaining = (
   expiresAt: string,
   now: number,
   status: PromiseStatus,
 ) => {
   if (!PROMISE_REMAINING_STATUSES.includes(status)) return null;
+  if (status === "expired") return "Vencida";
   const remaining = remainingMs(expiresAt, now);
   if (!Number.isFinite(remaining)) return "—";
   if (remaining <= 0) return "Vencida";
@@ -578,6 +606,7 @@ export const canDisablePaymentPromise = (status: PromiseStatus) =>
   status === "pending_enable" ||
   status === "active" ||
   status === "partial" ||
+  status === "expired" ||
   status === "kept_enabled";
 
 const compactOnuStatus = (status: string) =>

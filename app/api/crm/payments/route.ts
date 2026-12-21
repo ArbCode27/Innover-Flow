@@ -32,6 +32,11 @@ import { isIntegrationConnected } from "@/app/api/crm/_lib/organization-integrat
 import { resolvePaymentBillingSystem } from "@/app/crm/_lib/billing-system";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
 import type { PaymentPromiseResult } from "@/lib/payment-promise";
+import {
+  countExpiredPaymentPromises,
+  discardPromiseAfterPaymentReject,
+  settlePromiseAfterPaymentConfirmation,
+} from "@/app/api/crm/_lib/payment-promises";
 
 type PaymentWithLatestInvoice = Awaited<
   ReturnType<typeof listCrmPayments>
@@ -230,6 +235,17 @@ export async function GET(req: NextRequest) {
       context.organizationId,
       "sae",
     );
+    let expiredPromisesCount = 0;
+    if (saeConnected) {
+      try {
+        expiredPromisesCount = await countExpiredPaymentPromises(
+          supabase,
+          scope.readOrganizationIds,
+        );
+      } catch (countError) {
+        console.error("[CRM_PAYMENTS] expired_promises_count_failed", countError);
+      }
+    }
     const paymentsWithSae = payments.map((payment) => ({
       ...payment,
       sae: readSaePaymentSnapshot(payment.receipt_metadata),
@@ -255,6 +271,7 @@ export async function GET(req: NextRequest) {
       ...result,
       payments: paymentsWithSae,
       sae_connected: saeConnected,
+      expired_promises_count: expiredPromisesCount,
     });
   } catch (error) {
     if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
@@ -391,6 +408,7 @@ export async function PATCH(req: NextRequest) {
       }
 
       const payment = await approveCrmPaymentManual(supabase, currentPayment);
+      await settlePromiseAfterPaymentConfirmation(supabase, payment || currentPayment);
       const ownership = await applyPaymentReviewOwnership(supabase, {
         paymentId: currentPayment.id,
         conversationId: payment?.conversation_id ?? currentPayment.conversation_id,
@@ -413,6 +431,7 @@ export async function PATCH(req: NextRequest) {
 
     if (parsed.data.action === "reject") {
       const payment = await rejectCrmPayment(supabase, currentPayment.id);
+      await discardPromiseAfterPaymentReject(supabase, payment || currentPayment);
       const ownership = await applyPaymentReviewOwnership(supabase, {
         paymentId: currentPayment.id,
         conversationId: payment?.conversation_id ?? currentPayment.conversation_id,

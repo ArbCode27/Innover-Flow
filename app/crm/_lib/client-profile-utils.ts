@@ -52,6 +52,8 @@ export interface CachedInvoiceItem {
 export interface ClientEnvoicingData {
   debt: number;
   hasDebt: boolean;
+  /** SAE credit when the raw saldo was negative. */
+  credit?: number;
   calculatedAt?: string;
   cedula?: string;
   serviceSuspended?: boolean;
@@ -90,10 +92,20 @@ export const parseClientEnvoicing = (
     if (typeof parsed.debt !== "number") return null;
 
     const nestedCedula = parsed.wisproCustomer?.national_identification_number?.trim() || "";
+    const rawDebt = parsed.debt;
+    const storedCredit =
+      typeof parsed.credit === "number" && Number.isFinite(parsed.credit)
+        ? Math.max(0, parsed.credit)
+        : 0;
+    // SAE informa el saldo a favor como número negativo.
+    const credit = rawDebt < 0 ? Math.abs(rawDebt) : storedCredit;
+    const debt = rawDebt < 0 ? 0 : rawDebt;
+    const hasDebt = debt > 0;
 
     return {
-      debt: parsed.debt,
-      hasDebt: Boolean(parsed.hasDebt),
+      debt,
+      hasDebt,
+      credit,
       calculatedAt:
         typeof parsed.calculatedAt === "string" ? parsed.calculatedAt : undefined,
       cedula:

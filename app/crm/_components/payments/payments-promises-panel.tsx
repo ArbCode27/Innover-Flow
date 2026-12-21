@@ -45,6 +45,7 @@ import {
   PROMISE_STATUS_LABELS,
   canDisablePaymentPromise,
   formatPromiseRemaining,
+  isPromiseExpired,
   isPromiseReason,
   promiseRemainingIsUrgent,
   type PaymentPromiseRow,
@@ -98,6 +99,8 @@ type PromisesPayload = {
 interface PaymentsPromisesPanelProps {
   franchiseOrganizationId?: string;
   agentId?: number | null;
+  initialStatusFilter?: string | null;
+  onChanged?: () => void;
 }
 
 const foldText = (value: string) =>
@@ -169,6 +172,8 @@ const OnuCell = ({ ids }: { ids: string[] }) => {
 export const PaymentsPromisesPanel = ({
   franchiseOrganizationId,
   agentId = null,
+  initialStatusFilter = null,
+  onChanged,
 }: PaymentsPromisesPanelProps) => {
   const [promises, setPromises] = useState<PaymentPromiseRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -220,10 +225,19 @@ export const PaymentsPromisesPanel = ({
     void loadPromises();
   }, [loadPromises]);
 
+  useEffect(() => {
+    const next = STATUS_FILTERS.find((item) => item === initialStatusFilter);
+    if (!next) return;
+    setStatusFilter(next);
+    setPage(1);
+  }, [initialStatusFilter]);
+
   const filtered = useMemo(() => {
     const query = foldText(searchTerm.trim());
     return promises.filter((promise) => {
-      if (statusFilter !== "all" && promise.status !== statusFilter) return false;
+      const expired = isPromiseExpired(promise.expiresAt, now, promise.status);
+      const displayStatus = expired ? "expired" : promise.status;
+      if (statusFilter !== "all" && displayStatus !== statusFilter) return false;
       if (!query) return true;
       const haystack = foldText(
         [
@@ -235,7 +249,7 @@ export const PaymentsPromisesPanel = ({
       );
       return haystack.includes(query);
     });
-  }, [promises, searchTerm, statusFilter]);
+  }, [now, promises, searchTerm, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -337,6 +351,7 @@ export const PaymentsPromisesPanel = ({
         setActionError(null);
       }
       toast.success(actionSuccess[action]);
+      onChanged?.();
     } catch (actionErrorValue) {
       const message =
         actionErrorValue instanceof Error
@@ -477,17 +492,23 @@ export const PaymentsPromisesPanel = ({
               </TableHeader>
               <TableBody>
                 {pageRows.map((promise) => {
-                  const remaining = formatPromiseRemaining(
+                  const expired = isPromiseExpired(
                     promise.expiresAt,
                     now,
                     promise.status,
+                  );
+                  const displayStatus = expired ? "expired" : promise.status;
+                  const remaining = formatPromiseRemaining(
+                    promise.expiresAt,
+                    now,
+                    displayStatus,
                   );
                   const urgent = promiseRemainingIsUrgent(
                     promise.expiresAt,
                     now,
                     promise.status,
                   );
-                  const serviceEnabled = canDisablePaymentPromise(promise.status);
+                  const serviceEnabled = canDisablePaymentPromise(displayStatus);
                   const rowBusy = busyId === promise.id;
                   const reason = reasonLabel(promise.reason);
 
@@ -495,7 +516,11 @@ export const PaymentsPromisesPanel = ({
                     <TableRow
                       key={promise.id}
                       aria-busy={rowBusy}
-                      className={CRM_SURFACES.hover}>
+                      className={
+                        expired
+                          ? "bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                          : CRM_SURFACES.hover
+                      }>
                       <TableCell>
                         <div
                           className={`max-w-48 truncate font-semibold ${CRM_SURFACES.textPrimary}`}
@@ -519,7 +544,7 @@ export const PaymentsPromisesPanel = ({
                       <TableCell>
                         <span
                           className={
-                            urgent
+                            urgent || expired
                               ? "font-semibold text-amber-700 dark:text-amber-300"
                               : CRM_SURFACES.textSecondary
                           }>
@@ -528,9 +553,14 @@ export const PaymentsPromisesPanel = ({
                       </TableCell>
                       <TableCell className="whitespace-normal">
                         <div className="flex max-w-56 flex-col items-start gap-1">
-                          <Badge variant={STATUS_BADGE[promise.status]}>
-                            {PROMISE_STATUS_LABELS[promise.status]}
+                          <Badge variant={STATUS_BADGE[displayStatus]}>
+                            {PROMISE_STATUS_LABELS[displayStatus]}
                           </Badge>
+                          {expired ? (
+                            <span className="text-xs text-amber-800 dark:text-amber-200">
+                              La promesa de 48 horas ya venció
+                            </span>
+                          ) : null}
                           {reason ? (
                             <span className={`text-xs ${CRM_SURFACES.textMuted}`}>{reason}</span>
                           ) : null}

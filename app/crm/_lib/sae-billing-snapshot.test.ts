@@ -81,6 +81,20 @@ describe("buildSaeBillingSnapshot", () => {
     assert.equal(snapshot.serviceSuspended, true);
     assert.equal(snapshot.hasDebt, false);
   });
+
+  it("convierte un saldo a favor negativo en deuda cero", () => {
+    const snapshot = buildSaeBillingSnapshot({
+      abonadoId: "CU001297",
+      abonado: { estadoContrato: "ACTIVO" },
+      saldo: { saldoActual: "-20,00 USD" },
+      servicios: [],
+    });
+
+    assert.equal(snapshot.debt, 0);
+    assert.equal(snapshot.hasDebt, false);
+    assert.equal(snapshot.credit, 20);
+    assert.equal(snapshot.accountStatus, "Al día");
+  });
 });
 
 describe("serializeSaeBillingForDb", () => {
@@ -106,6 +120,7 @@ describe("serializeSaeBillingForDb", () => {
     assert.equal(parsed.source, "sae");
     assert.equal(parsed.debt, 0);
     assert.equal(parsed.hasDebt, false);
+    assert.equal(parsed.credit, 0);
     assert.equal(parsed.planName, "PLAN X");
     assert.equal(parsed.contractId, "CU1");
     assert.equal(parsed.customFlag, true);

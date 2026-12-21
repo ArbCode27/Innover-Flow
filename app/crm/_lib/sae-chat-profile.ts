@@ -1,3 +1,8 @@
+import {
+  saeCreditBalance,
+  saeOutstandingDebt,
+} from "../../../lib/sae-saldo.ts";
+
 export type SaeChatProfileContact = {
   telefono?: string | null;
   telefonoMovil?: string | null;
@@ -11,7 +16,7 @@ export type SaeChatProfileAbonado = {
 };
 
 export type SaeChatProfileSaldo = {
-  saldoActual?: number | null;
+  saldoActual?: number | string | null;
 };
 
 export type SaeChatProfileServicio = {
@@ -27,6 +32,7 @@ export type SaeChatProfile = {
   status: string | null;
   debt: number | null;
   hasDebt: boolean;
+  credit: number | null;
   plan: string | null;
 };
 
@@ -77,8 +83,8 @@ export const mapSaeChatProfile = (input: {
 }): SaeChatProfile => {
   const abonado = input.abonado;
   const contacto = abonado?.datosContacto;
-  const debt = Number(input.saldo?.saldoActual);
-  const hasAmount = Number.isFinite(debt);
+  const debt = saeOutstandingDebt(input.saldo?.saldoActual);
+  const credit = saeCreditBalance(input.saldo?.saldoActual);
 
   return {
     source: "sae",
@@ -86,8 +92,9 @@ export const mapSaeChatProfile = (input: {
     phone: clean(contacto?.telefonoMovil) || clean(contacto?.telefono),
     location: clean(abonado?.direccionServicio),
     status: saeContractStatusLabel(abonado?.estadoContrato),
-    debt: hasAmount ? debt : null,
-    hasDebt: hasAmount && debt > 0,
+    debt,
+    hasDebt: debt != null && debt > 0,
+    credit,
     plan: planFromServices(input.servicios),
   };
 };

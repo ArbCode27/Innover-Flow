@@ -14,14 +14,11 @@ import {
   BUSY_ONU_TASK_STATUSES,
   BULK_STATUS_MIN_INTERVAL_MS,
   OPEN_PROMISE_STATUSES,
-  SWEEP_CRON_EXPIRED_LIMIT,
-  SWEEP_CRON_PENDING_ENABLE_LIMIT,
-  SWEEP_EXPIRED_LIMIT,
   SWEEP_PENDING_ENABLE_LIMIT,
   canDisablePaymentPromise,
   caracasMonthBounds,
-  decidePromiseExpiry,
   evaluatePromiseCoverage,
+  shouldStartPromiseOnRegister,
   isOnuAdministrativelyActive,
   isPromiseReason,
   mapSmartOltFailureReason,
@@ -191,12 +188,31 @@ const clientOnuIds = async (
   return ids;
 };
 
-const resolveMonthlyAmount = async (payment: CrmPayment) => {
+const resolveClientAbonadoId = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment,
+) => {
   const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
-  if (!snapshot.abonadoId) return null;
+  if (snapshot.abonadoId) return snapshot.abonadoId;
+  if (!payment.client_id) return null;
+  const { data, error } = await supabase
+    .from("clients")
+    .select("sae_abonado_id")
+    .eq("id", payment.client_id)
+    .maybeSingle<{ sae_abonado_id: string | null }>();
+  if (error) throw new Error(error.message);
+  return String(data?.sae_abonado_id || "").trim() || null;
+};
+
+const resolveMonthlyAmount = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment,
+) => {
+  const abonadoId = await resolveClientAbonadoId(supabase, payment);
+  if (!abonadoId) return null;
   try {
     const config = await loadSaeConfig(payment.organization_id);
-    const saldo = await getSaeAbonadoSaldo(config, snapshot.abonadoId);
+    const saldo = await getSaeAbonadoSaldo(config, abonadoId);
     const bounds = caracasMonthBounds();
     let invoices: Array<{
       monto?: number;
@@ -205,7 +221,7 @@ const resolveMonthlyAmount = async (payment: CrmPayment) => {
       periodo?: string | null;
     }> = [];
     if (!saldo.data?.suscripcion) {
-      const facturas = await getSaeAbonadoFacturas(config, snapshot.abonadoId, {
+      const facturas = await getSaeAbonadoFacturas(config, abonadoId, {
         desde: bounds.start,
         hasta: bounds.end,
         limit: 50,
@@ -479,130 +495,56 @@ const refreshEnableTask = async (supabase: SupabaseClient, row: PromiseRow) => {
   });
 };
 
-const readBalanceByAbonado = async (
-  organizationId: string,
-  abonadoId: string,
-) => {
-  try {
-    const config = await loadSaeConfig(organizationId);
-    const saldo = await getSaeAbonadoSaldo(config, abonadoId);
-    return saldo.data?.saldoActual ?? null;
-  } catch (error) {
-    console.warn("[PAYMENT_PROMISE] balance_unconfirmed", {
-      error: error instanceof Error ? error.message : "sin saldo",
-    });
-    return null;
-  }
-};
+const WATCHED_PROMISE_STATUSES: PromiseStatus[] = [
+  ...OPEN_PROMISE_STATUSES,
+  "expired",
+];
 
-const readBalanceForPayment = async (payment: {
-  organization_id: string;
-  receipt_metadata?: Record<string, unknown> | null;
-}) => {
-  const snapshot = readSaePaymentSnapshot(payment.receipt_metadata || {});
-  if (!snapshot.abonadoId) return null;
-  return readBalanceByAbonado(payment.organization_id, snapshot.abonadoId);
-};
-
-const readBalanceForClient = async (
+/** Marca como vencidas las promesas cuya ventana de 48 horas ya pasó. No corta la ONU. */
+export const markExpiredPaymentPromises = async (
   supabase: SupabaseClient,
-  organizationId: string,
-  clientId: number,
+  organizationIds: string[],
 ) => {
+  const ids = [...new Set(organizationIds.map((id) => id.trim()).filter(Boolean))];
+  if (!ids.length) return 0;
+
+  const now = new Date().toISOString();
   const { data, error } = await supabase
-    .from("clients")
-    .select("sae_abonado_id")
-    .eq("id", clientId)
-    .maybeSingle<{ sae_abonado_id: string | null }>();
-  if (error) throw new Error(error.message);
-  const abonadoId = String(data?.sae_abonado_id || "").trim();
-  if (!abonadoId) return null;
-  return readBalanceByAbonado(organizationId, abonadoId);
-};
-
-const maybeExpirePromise = async (supabase: SupabaseClient, row: PromiseRow) => {
-  const fresh = await loadPromiseById(supabase, row.id, [row.organization_id]);
-  if (!fresh || !OPEN_PROMISE_STATUSES.includes(fresh.status)) return;
-  if (new Date(fresh.expires_at).getTime() > Date.now()) return;
-
-  let balance: unknown = null;
-  if (fresh.payment_id) {
-    const { data: payment, error } = await supabase
-      .from("crm_payments")
-      .select("organization_id, receipt_metadata")
-      .eq("id", fresh.payment_id)
-      .maybeSingle<{
-        organization_id: string;
-        receipt_metadata: Record<string, unknown> | null;
-      }>();
-    if (error || !payment) return;
-    balance = await readBalanceForPayment(payment);
-  } else {
-    balance = await readBalanceForClient(
-      supabase,
-      fresh.organization_id,
-      fresh.client_id,
-    );
-  }
-
-  const decision = decidePromiseExpiry(balance);
-  if (decision === "unconfirmed") return;
-
-  if (decision === "keep_enabled") {
-    await markPromise(supabase, fresh.id, {
-      status: "kept_enabled",
-      skip_reason: null,
-    });
-    return;
-  }
-
-  const onuIds = (fresh.onu_external_ids || [])
-    .map((id) => parseOnuExternalId(String(id)))
-    .filter((id): id is string => Boolean(id));
-  if (!onuIds.length) {
-    await markPromise(supabase, fresh.id, {
+    .from("payment_promises")
+    .update({
       status: "expired",
-      skip_reason: "sin_onu",
-    });
-    return;
-  }
-
-  const queued = await enqueueOnuAction(supabase, {
-    organizationId: fresh.organization_id,
-    onuIds,
-    action: "disable",
-    origin: "billing",
-  });
-  if (!queued.accepted) {
-    await markPromise(supabase, fresh.id, {
-      skip_reason: queued.reason,
-      disable_task_id: queued.taskId || fresh.disable_task_id,
-    });
-    return;
-  }
-
-  await markPromise(supabase, fresh.id, {
-    status: "expired",
-    skip_reason: null,
-    disable_task_id: queued.taskId,
-  });
+      updated_at: now,
+    })
+    .in("organization_id", ids)
+    .in("status", OPEN_PROMISE_STATUSES)
+    .lte("expires_at", now)
+    .select("id");
+  if (error) throw new Error(error.message);
+  return data?.length ?? 0;
 };
 
-type SweepLimits = {
-  pending?: number;
-  expired?: number;
+export const countExpiredPaymentPromises = async (
+  supabase: SupabaseClient,
+  organizationIds: string[],
+) => {
+  const ids = [...new Set(organizationIds.map((id) => id.trim()).filter(Boolean))];
+  if (!ids.length) return 0;
+  await markExpiredPaymentPromises(supabase, ids);
+  const { count, error } = await supabase
+    .from("payment_promises")
+    .select("id", { count: "exact", head: true })
+    .in("organization_id", ids)
+    .eq("status", "expired");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 };
 
 export const sweepPaymentPromises = async (
   supabase: SupabaseClient,
   organizationIds: string[],
-  limits?: SweepLimits,
 ) => {
   const ids = [...new Set(organizationIds.map((id) => id.trim()).filter(Boolean))];
   if (!ids.length) return { pending: 0, expired: 0 };
-
-  const pendingLimit = limits?.pending ?? SWEEP_PENDING_ENABLE_LIMIT;
-  const expiredLimit = limits?.expired ?? SWEEP_EXPIRED_LIMIT;
 
   const { data: pending, error: pendingError } = await supabase
     .from("payment_promises")
@@ -610,77 +552,18 @@ export const sweepPaymentPromises = async (
     .in("organization_id", ids)
     .eq("status", "pending_enable")
     .order("starts_at", { ascending: true })
-    .limit(pendingLimit);
+    .limit(SWEEP_PENDING_ENABLE_LIMIT);
   if (pendingError) throw new Error(pendingError.message);
 
   for (const row of (pending || []) as PromiseRow[]) {
     await refreshEnableTask(supabase, row);
   }
 
-  const now = new Date().toISOString();
-  const { data: expired, error: expiredError } = await supabase
-    .from("payment_promises")
-    .select("*")
-    .in("organization_id", ids)
-    .in("status", OPEN_PROMISE_STATUSES)
-    .lte("expires_at", now)
-    .order("expires_at", { ascending: true })
-    .limit(expiredLimit);
-  if (expiredError) throw new Error(expiredError.message);
-
-  for (const row of (expired || []) as PromiseRow[]) {
-    if (row.status === "pending_enable") {
-      await refreshEnableTask(supabase, row);
-    }
-    await maybeExpirePromise(supabase, row);
-  }
-
+  const expired = await markExpiredPaymentPromises(supabase, ids);
   return {
     pending: pending?.length ?? 0,
-    expired: expired?.length ?? 0,
+    expired,
   };
-};
-
-const listOrganizationIdsForPromiseSweep = async (supabase: SupabaseClient) => {
-  const now = new Date().toISOString();
-  const [{ data: pending, error: pendingError }, { data: expired, error: expiredError }] =
-    await Promise.all([
-      supabase
-        .from("payment_promises")
-        .select("organization_id")
-        .eq("status", "pending_enable")
-        .limit(2000),
-      supabase
-        .from("payment_promises")
-        .select("organization_id")
-        .in("status", OPEN_PROMISE_STATUSES)
-        .lte("expires_at", now)
-        .limit(2000),
-    ]);
-  if (pendingError) throw new Error(pendingError.message);
-  if (expiredError) throw new Error(expiredError.message);
-
-  return [
-    ...new Set(
-      [...(pending || []), ...(expired || [])]
-        .map((row) => String(row.organization_id || "").trim())
-        .filter(Boolean),
-    ),
-  ];
-};
-
-/** Barrido global para el cron: consulta SAE al vencer y reintenta habilitaciones. */
-export const sweepAllDuePaymentPromises = async (supabase: SupabaseClient) => {
-  const organizationIds = await listOrganizationIdsForPromiseSweep(supabase);
-  if (!organizationIds.length) {
-    return { pending: 0, expired: 0, organizations: 0 };
-  }
-
-  const result = await sweepPaymentPromises(supabase, organizationIds, {
-    pending: SWEEP_CRON_PENDING_ENABLE_LIMIT,
-    expired: SWEEP_CRON_EXPIRED_LIMIT,
-  });
-  return { ...result, organizations: organizationIds.length };
 };
 
 const relationRecord = (value: unknown) => {
@@ -741,9 +624,36 @@ export const listPaymentPromiseRows = async (
   });
 };
 
+const attachPaymentClient = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment,
+): Promise<CrmPayment> => {
+  if (payment.client_id) return payment;
+  const cedula = String(payment.cedula || "").replace(/\D/g, "");
+  if (!cedula) return payment;
+
+  const { data, error } = await supabase
+    .from("clients")
+    .select("id")
+    .eq("organization_id", payment.organization_id)
+    .eq("cedula", cedula)
+    .maybeSingle<{ id: number }>();
+  if (error) throw new Error(error.message);
+  if (!data?.id) return payment;
+
+  const { data: updated, error: updateError } = await supabase
+    .from("crm_payments")
+    .update({ client_id: data.id })
+    .eq("id", payment.id)
+    .select("*")
+    .maybeSingle<CrmPayment>();
+  if (updateError) throw new Error(updateError.message);
+  return updated || { ...payment, client_id: data.id };
+};
+
 /**
- * Otorga la promesa solo después de una conciliación SAE nueva.
- * Si SmartOLT falla, la conciliación queda escrita y la promesa queda failed.
+ * Otorga la promesa cuando el pago queda registrado en el CRM.
+ * Si SmartOLT falla, el pago sigue registrado y la promesa queda failed.
  * Este módulo no llama a Wispro.
  */
 export const grantPaymentPromise = async (
@@ -764,12 +674,12 @@ export const grantPaymentPromise = async (
       .select("id")
       .eq("organization_id", payment.organization_id)
       .eq("client_id", payment.client_id)
-      .in("status", OPEN_PROMISE_STATUSES)
+      .in("status", WATCHED_PROMISE_STATUSES)
       .limit(1);
     if (openError) throw new Error(openError.message);
     if (openRows?.length) return skipped("promesa_activa");
 
-    const monthlyAmount = await resolveMonthlyAmount(payment);
+    const monthlyAmount = await resolveMonthlyAmount(supabase, payment);
     const coverage = evaluatePromiseCoverage({
       ...readCoverageInput(payment),
       monthlyAmount,
@@ -783,10 +693,7 @@ export const grantPaymentPromise = async (
       payment.organization_id,
       payment.client_id,
     );
-    const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
-    const window = promiseWindow(
-      snapshot.conciliadoAt ? new Date(snapshot.conciliadoAt) : new Date(),
-    );
+    const window = promiseWindow(new Date());
     expiresAt = window.expiresAt;
 
     const baseRow = {
@@ -879,6 +786,113 @@ export const grantPaymentPromise = async (
   }
 };
 
+/** Crea la promesa si el pago SAE ya quedó completo en la tabla del CRM. */
+export const maybeGrantPromiseOnRegisteredPayment = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment | null | undefined,
+): Promise<PaymentPromiseResult | null> => {
+  if (!payment) return null;
+  try {
+    if (!shouldStartPromiseOnRegister(payment)) return null;
+    const connections = await readBillingConnections(supabase, [
+      payment.organization_id,
+    ]);
+    if (!connections.sae) return null;
+    const withClient = await attachPaymentClient(supabase, payment);
+    return await grantPaymentPromise(supabase, withClient);
+  } catch (error) {
+    console.error("[PAYMENT_PROMISE] register_grant_failed", {
+      paymentId: payment.id,
+      error: error instanceof Error ? error.message : "error",
+    });
+    return null;
+  }
+};
+
+const loadPromiseForPaymentSettlement = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment,
+) => {
+  const byPayment = await loadPromiseByPayment(supabase, payment.id);
+  if (byPayment) return byPayment;
+  if (!payment.client_id) return null;
+  const { data, error } = await supabase
+    .from("payment_promises")
+    .select("*")
+    .eq("organization_id", payment.organization_id)
+    .eq("client_id", payment.client_id)
+    .in("status", [...WATCHED_PROMISE_STATUSES, "failed"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<PromiseRow>();
+  if (error) throw new Error(error.message);
+  return data;
+};
+
+const deletePromiseRow = async (
+  supabase: SupabaseClient,
+  row: PromiseRow,
+) => {
+  const { error } = await supabase
+    .from("payment_promises")
+    .delete()
+    .eq("id", row.id)
+    .eq("organization_id", row.organization_id);
+  if (error) throw new Error(error.message);
+};
+
+/**
+ * Al conciliar o aprobar: deja la ONU habilitada y elimina la promesa.
+ * Un fallo de SmartOLT no deshace la conciliación.
+ */
+export const settlePromiseAfterPaymentConfirmation = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment | null | undefined,
+) => {
+  if (!payment) return;
+  try {
+    const promise = await loadPromiseForPaymentSettlement(supabase, payment);
+    if (!promise) return;
+
+    const onuIds = (promise.onu_external_ids || [])
+      .map((id) => parseOnuExternalId(String(id)))
+      .filter((id): id is string => Boolean(id));
+    if (onuIds.length) {
+      await enqueueOnuAction(supabase, {
+        organizationId: promise.organization_id,
+        onuIds,
+        action: "enable",
+        origin: "billing",
+      });
+    }
+
+    await deletePromiseRow(supabase, promise);
+  } catch (error) {
+    console.error("[PAYMENT_PROMISE] settle_failed", {
+      paymentId: payment.id,
+      error: error instanceof Error ? error.message : "error",
+    });
+  }
+};
+
+/** Al rechazar el pago se elimina la promesa y la ONU conserva su estado. */
+export const discardPromiseAfterPaymentReject = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment | null | undefined,
+) => {
+  if (!payment) return;
+  try {
+    const promise = await loadPromiseByPayment(supabase, payment.id);
+    if (!promise) return;
+    await deletePromiseRow(supabase, promise);
+  } catch (error) {
+    console.error("[PAYMENT_PROMISE] reject_discard_failed", {
+      paymentId: payment.id,
+      error: error instanceof Error ? error.message : "error",
+    });
+  }
+};
+
 export const retryPaymentPromise = async (
   supabase: SupabaseClient,
   organizationIds: string[],
@@ -908,7 +922,7 @@ export const retryPaymentPromise = async (
     .select("id")
     .eq("organization_id", row.organization_id)
     .eq("client_id", row.client_id)
-    .in("status", OPEN_PROMISE_STATUSES)
+    .in("status", WATCHED_PROMISE_STATUSES)
     .neq("id", row.id)
     .limit(1);
   if (openError) throw new Error(openError.message);
@@ -1113,7 +1127,7 @@ const loadOpenClientPromise = async (
     .select("*")
     .eq("organization_id", organizationId)
     .eq("client_id", clientId)
-    .in("status", OPEN_PROMISE_STATUSES)
+    .in("status", WATCHED_PROMISE_STATUSES)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle<PromiseRow>();
@@ -1320,7 +1334,7 @@ export const getClientOnuChatControl = async (
 
 /**
  * Habilita las ONU del cliente SAE durante 48 horas, sin exigir un pago.
- * Al vencer, se corta si SAE no confirma que la cuenta quedó al día.
+ * Al vencer, la promesa queda en advertencia y el corte sigue siendo manual.
  */
 export const grantManualOnuPromise = async (
   supabase: SupabaseClient,

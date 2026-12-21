@@ -938,7 +938,7 @@ const SmartOltCard = ({
             <div>
               <CardTitle className="text-base font-semibold">SmartOLT</CardTitle>
               <p className={`text-xs ${CRM_SURFACES.textMuted}`}>
-                Diagnóstico óptico, monitoreo PON y promesa de 48 horas al conciliar en SAE. Con Wispro se usa la promesa nativa.
+                Diagnóstico óptico, monitoreo PON y promesa de 48 horas al registrar el pago en el CRM. Con Wispro se usa la promesa nativa.
               </p>
             </div>
           </div>

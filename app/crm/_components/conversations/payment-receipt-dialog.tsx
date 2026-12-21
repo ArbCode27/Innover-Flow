@@ -328,12 +328,12 @@ export const PaymentReceiptDialog = ({
       if (payload.saeWarning) {
         toast.warning(payload.saeWarning);
       } else if (system === "sae" && approveInCrm) {
-        const extra = promiseResultMessage(payload.promise);
-        toast.success(
-          extra ? `Pago conciliado y aprobado. ${extra}` : "Pago conciliado y aprobado",
-        );
+        toast.success("Pago conciliado y aprobado");
       } else {
-        toast.success(system === "wispro" ? "Pago registrado en Wispro" : "Pago registrado en SAE");
+        const extra = promiseResultMessage(payload.promise);
+        const base =
+          system === "wispro" ? "Pago registrado en Wispro" : "Pago registrado en SAE";
+        toast.success(extra ? `${base}. ${extra}` : base);
       }
       const gap = paymentConfirmationGapMessage(payload.client_notice_skipped);
       if (gap) toast.warning(gap);

@@ -49,7 +49,7 @@ const confirmCopy: Record<
   enable_48h: {
     title: "¿Habilitar la ONU por 48 horas?",
     description:
-      "Se habilita el servicio de forma manual durante 48 horas. Al vencer, si SAE no confirma que la cuenta quedó al día, la ONU se inhabilita. El cliente no recibe un mensaje por el chat.",
+      "Se habilita el servicio de forma manual durante 48 horas. Al vencer, la promesa queda en advertencia y el corte sigue siendo manual. El cliente no recibe un mensaje por el chat.",
     action: "Habilitar 48 horas",
   },
   disable: {
@@ -196,8 +196,15 @@ export const SaeOnuChatControls = ({
       {visible ? (
         <div className="space-y-2">
           {remaining ? (
-            <p className={`text-[11px] leading-snug ${CRM_SURFACES.textMuted}`}>
-              Habilitación manual vigente: {remaining}.
+            <p
+              className={`text-[11px] leading-snug ${
+                remaining === "Vencida"
+                  ? "font-medium text-amber-700 dark:text-amber-300"
+                  : CRM_SURFACES.textMuted
+              }`}>
+              {remaining === "Vencida"
+                ? "La promesa de 48 horas ya venció."
+                : `Habilitación manual vigente: ${remaining}.`}
             </p>
           ) : (
             <p className={`text-[11px] leading-snug ${CRM_SURFACES.textMuted}`}>

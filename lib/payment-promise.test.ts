@@ -9,8 +9,10 @@ import {
   isOnuAdministrativelyActive,
   promiseRemainingIsUrgent,
   decidePromiseExpiry,
+  expiredPromisesNotice,
+  isPromiseExpired,
   settlePromiseAfterSmartOltError,
-  shouldStartPromise,
+  shouldStartPromiseOnRegister,
   summarizeBulkTask,
 } from "./payment-promise.ts";
 
@@ -65,12 +67,33 @@ describe("evaluatePromiseCoverage", () => {
   });
 });
 
-describe("shouldStartPromise", () => {
-  it("solo es verdadero con ok y newly_conciliado === true", () => {
-    assert.equal(shouldStartPromise({ ok: true, newly_conciliado: true }), true);
-    assert.equal(shouldStartPromise({ ok: true, newly_conciliado: false }), false);
-    assert.equal(shouldStartPromise({ ok: false, newly_conciliado: true }), false);
-    assert.equal(shouldStartPromise({ ok: true }), false);
+describe("shouldStartPromiseOnRegister", () => {
+  const complete = {
+    status: "EN_PROCESO",
+    amount: 25,
+    cedula: "12345678",
+    bank: "Banesco",
+    transaction_code: "998877",
+    client_name: "Ana Pérez",
+  };
+
+  it("arranca cuando el pago SAE queda completo en el CRM", () => {
+    assert.equal(shouldStartPromiseOnRegister(complete), true);
+  });
+
+  it("no arranca con un comprobante incompleto o de Wispro", () => {
+    assert.equal(
+      shouldStartPromiseOnRegister({ ...complete, status: "RECIBIDO" }),
+      false,
+    );
+    assert.equal(
+      shouldStartPromiseOnRegister({ ...complete, wispro_client_id: "w-1" }),
+      false,
+    );
+    assert.equal(
+      shouldStartPromiseOnRegister({ ...complete, transaction_code: "" }),
+      false,
+    );
   });
 });
 
@@ -108,9 +131,13 @@ describe("formatPromiseRemaining", () => {
   it("oculta el tiempo cuando el servicio ya no está en ventana", () => {
     const now = Date.parse("2026-01-02T07:30:00.000Z");
     assert.equal(formatPromiseRemaining(expiresAt, now, "failed"), null);
-    assert.equal(formatPromiseRemaining(expiresAt, now, "expired"), null);
     assert.equal(formatPromiseRemaining(expiresAt, now, "kept_enabled"), null);
     assert.equal(formatPromiseRemaining(expiresAt, now, "cancelled"), null);
+  });
+
+  it("muestra vencida cuando el estado ya es expired", () => {
+    const now = Date.parse("2026-01-02T07:30:00.000Z");
+    assert.equal(formatPromiseRemaining(expiresAt, now, "expired"), "Vencida");
   });
 
   it("marca vencida cuando la ventana ya pasó", () => {
@@ -138,8 +165,8 @@ describe("canDisablePaymentPromise", () => {
     assert.equal(canDisablePaymentPromise("active"), true);
     assert.equal(canDisablePaymentPromise("partial"), true);
     assert.equal(canDisablePaymentPromise("kept_enabled"), true);
+    assert.equal(canDisablePaymentPromise("expired"), true);
     assert.equal(canDisablePaymentPromise("failed"), false);
-    assert.equal(canDisablePaymentPromise("expired"), false);
     assert.equal(canDisablePaymentPromise("cancelled"), false);
   });
 });
@@ -185,6 +212,9 @@ describe("decidePromiseExpiry", () => {
     assert.equal(decidePromiseExpiry(0.8), "keep_enabled");
     assert.equal(decidePromiseExpiry("0.80"), "keep_enabled");
     assert.equal(decidePromiseExpiry(-1.5), "keep_enabled");
+    assert.equal(decidePromiseExpiry(-20), "keep_enabled");
+    assert.equal(decidePromiseExpiry("-20,00"), "keep_enabled");
+    assert.equal(decidePromiseExpiry("-20,00 USD"), "keep_enabled");
   });
 
   it("inhabilita cuando el saldo restante supera 0.80", () => {
@@ -197,5 +227,32 @@ describe("decidePromiseExpiry", () => {
     assert.equal(decidePromiseExpiry(undefined), "unconfirmed");
     assert.equal(decidePromiseExpiry(Number.NaN), "unconfirmed");
     assert.equal(decidePromiseExpiry("sin saldo"), "unconfirmed");
+  });
+});
+
+describe("expiredPromisesNotice", () => {
+  it("arma el aviso según la cantidad de promesas vencidas", () => {
+    assert.equal(expiredPromisesNotice(0), null);
+    assert.equal(
+      expiredPromisesNotice(1),
+      "Hay 1 promesa de pago vencida. Revísala para confirmar si el cliente pagó o si hay que cortar el servicio.",
+    );
+    assert.equal(
+      expiredPromisesNotice(3),
+      "Hay 3 promesas de pago vencidas. Revísalas para confirmar si los clientes pagaron o si hay que cortar el servicio.",
+    );
+  });
+});
+
+describe("isPromiseExpired", () => {
+  const expiresAt = "2026-01-02T12:00:00.000Z";
+
+  it("marca vencida si el estado es expired o la ventana ya pasó", () => {
+    const before = Date.parse("2026-01-02T07:30:00.000Z");
+    const after = Date.parse("2026-01-02T12:00:00.000Z");
+    assert.equal(isPromiseExpired(expiresAt, before, "expired"), true);
+    assert.equal(isPromiseExpired(expiresAt, after, "active"), true);
+    assert.equal(isPromiseExpired(expiresAt, before, "active"), false);
+    assert.equal(isPromiseExpired(expiresAt, after, "failed"), false);
   });
 });

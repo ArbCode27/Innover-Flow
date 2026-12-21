@@ -28,6 +28,7 @@ import {
   reserveOrganizationCredits,
 } from "@/app/api/crm/_lib/organization-credits";
 import { classifyCreditInteraction } from "@/lib/billing/plans";
+import { refreshClientBillingFromSae } from "@/app/api/crm/_lib/sae-billing-refresh";
 import { tryHandleTechnicianTurn } from "./technician-turn";
 import {
   claimConversationAiLock,
@@ -43,6 +44,43 @@ import {
 const LOG_PREFIX = "[AI_AGENT]";
 const HISTORY_LIMIT = 24;
 const ACK_DELAY_MS = 5000;
+const AGENT_CLIENT_SELECT =
+  "id, name, phone, plan, zone, account, wispro_id, sae_abonado_id, envoicing";
+const SAE_CHAT_BALANCE_TIMEOUT_MS = 8000;
+
+const refreshSaeBalanceForActiveChat = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  client: AgentClientSnapshot,
+): Promise<AgentClientSnapshot> => {
+  const saeAbonadoId = String(client.sae_abonado_id || "").trim();
+  if (!saeAbonadoId || client.wispro_id) return client;
+
+  try {
+    await refreshClientBillingFromSae({
+      supabase,
+      clientId: client.id,
+      organizationId,
+      saeAbonadoId,
+      envoicing: client.envoicing,
+      force: true,
+      timeoutMs: SAE_CHAT_BALANCE_TIMEOUT_MS,
+    });
+    const { data } = await supabase
+      .from("clients")
+      .select(AGENT_CLIENT_SELECT)
+      .eq("id", client.id)
+      .maybeSingle<AgentClientSnapshot>();
+    return data || client;
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} sae_balance_refresh_failed`, {
+      clientId: client.id,
+      error: error instanceof Error ? error.message : "sin saldo",
+    });
+    return client;
+  }
+};
+
 const HISTORY_SELECT =
   "id, type, content, sender_type, created_at, media_url, media_type, mime_type, caption, metadata";
 
@@ -314,14 +352,18 @@ export const replyToConversationWithAi = async (
     if (conversation.client_id) {
       const { data: clientRow, error: clientError } = await supabase
         .from("clients")
-        .select(
-          "id, name, phone, plan, zone, account, wispro_id, envoicing",
-        )
+        .select(AGENT_CLIENT_SELECT)
         .eq("id", conversation.client_id)
         .maybeSingle<AgentClientSnapshot>();
 
       if (clientError) throw clientError;
-      client = clientRow;
+      client = clientRow
+        ? await refreshSaeBalanceForActiveChat(
+            supabase,
+            conversation.organization_id,
+            clientRow,
+          )
+        : null;
     }
 
     const loadHistory = async () => {
@@ -790,18 +832,14 @@ export const replyToConversationWithAi = async (
     if (decision.clientId && decision.clientId !== client?.id) {
       const { data: linkedClient } = await supabase
         .from("clients")
-        .select(
-          "id, name, phone, plan, zone, account, wispro_id, envoicing",
-        )
+        .select(AGENT_CLIENT_SELECT)
         .eq("id", decision.clientId)
         .maybeSingle<AgentClientSnapshot>();
       if (linkedClient) client = linkedClient;
     } else if (client?.id) {
       const { data: refreshedClient } = await supabase
         .from("clients")
-        .select(
-          "id, name, phone, plan, zone, account, wispro_id, envoicing",
-        )
+        .select(AGENT_CLIENT_SELECT)
         .eq("id", client.id)
         .maybeSingle<AgentClientSnapshot>();
       if (refreshedClient) client = refreshedClient;

@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { promiseResultMessage, type PaymentPromiseResult } from "@/lib/payment-promise";
+import type { PaymentPromiseResult } from "@/lib/payment-promise";
 import { paymentConfirmationGapMessage } from "../../_lib/payment-success-message";
 import type { SaeCuentaBancaria } from "@/lib/sae-cuentas";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
@@ -118,12 +118,11 @@ export const PaymentsSaeConcileDialog = ({
       }
       onUpdated(payload.payment);
       onOpenChange(false);
-      const extra = promiseResultMessage(payload.promise);
       const base =
         payload.payment.status === "APROBADO"
           ? "Pago conciliado y aprobado"
           : "Pago conciliado";
-      toast.success(extra ? `${base}. ${extra}` : base);
+      toast.success(base);
       const gap = paymentConfirmationGapMessage(payload.client_notice_skipped);
       if (gap) toast.warning(gap);
     } catch (saveError) {

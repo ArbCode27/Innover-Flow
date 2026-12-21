@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { FileSpreadsheet, Info, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Info, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { paymentConfirmationGapMessage } from "../../_lib/payment-success-message";
 import {
   conciliationSuccessToast,
+  expiredPromisesNotice,
   type PaymentPromiseResult,
 } from "@/lib/payment-promise";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
@@ -110,6 +111,11 @@ export const PaymentsView = ({
     null,
   );
   const [saeConnected, setSaeConnected] = useState(false);
+  const [expiredPromisesCount, setExpiredPromisesCount] = useState(0);
+  const [paymentsTab, setPaymentsTab] = useState("pagos");
+  const [promiseStatusFilter, setPromiseStatusFilter] = useState<string | null>(
+    null,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [counts, setCounts] = useState<CrmPaymentStatusCounts>(EMPTY_COUNTS);
   const [total, setTotal] = useState(0);
@@ -171,6 +177,7 @@ export const PaymentsView = ({
           bankStats?: CrmPaymentBankStat[];
           bankSeeds?: string[] | null;
           sae_connected?: boolean;
+          expired_promises_count?: number;
         };
 
         if (requestId !== requestSeq.current) return;
@@ -192,6 +199,7 @@ export const PaymentsView = ({
         setBankStats(payload.bankStats || []);
         setBankSeeds(payload.bankSeeds ?? null);
         setSaeConnected(Boolean(payload.sae_connected));
+        setExpiredPromisesCount(Number(payload.expired_promises_count) || 0);
         setError(null);
         hasLoadedRef.current = true;
       } catch (loadError) {
@@ -474,6 +482,7 @@ export const PaymentsView = ({
         const gap = paymentConfirmationGapMessage(payload.client_notice_skipped);
         if (gap) toast.warning(gap);
       }
+      void loadPayments("refresh");
     } catch (updateError) {
       startTransition(() => {
         setPayments(snapshot.payments);
@@ -647,8 +656,34 @@ export const PaymentsView = ({
     }
   };
 
+  const expiredNotice = expiredPromisesNotice(expiredPromisesCount);
+
+  const handleOpenExpiredPromises = () => {
+    setPromiseStatusFilter("expired");
+    setPaymentsTab("promesas");
+  };
+
   const paymentsList = (
     <>
+      {expiredNotice ? (
+        <div
+          className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100"
+          role="alert">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>{expiredNotice}</p>
+          </div>
+          <CrmButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="w-full cursor-pointer sm:w-auto"
+            onClick={handleOpenExpiredPromises}>
+            Ver promesas
+          </CrmButton>
+        </div>
+      ) : null}
+
       {error ? (
         <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-100">
           {error}
@@ -796,7 +831,7 @@ export const PaymentsView = ({
         />
 
         {saeConnected ? (
-          <Tabs defaultValue="pagos">
+          <Tabs value={paymentsTab} onValueChange={setPaymentsTab}>
             <TabsList aria-label="Pagos y promesas">
               <TabsTrigger value="pagos">Pagos</TabsTrigger>
               <TabsTrigger value="promesas">Promesas</TabsTrigger>
@@ -808,6 +843,8 @@ export const PaymentsView = ({
               <PaymentsPromisesPanel
                 franchiseOrganizationId={franchiseOrganizationId}
                 agentId={currentAgent?.id ?? null}
+                initialStatusFilter={promiseStatusFilter}
+                onChanged={() => void loadPayments("refresh")}
               />
             </TabsContent>
           </Tabs>
@@ -845,6 +882,7 @@ export const PaymentsView = ({
               nextPayment,
             );
           }
+          void loadPayments("refresh");
         }}
       />
 

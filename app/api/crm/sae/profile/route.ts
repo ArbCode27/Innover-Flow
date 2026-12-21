@@ -16,13 +16,36 @@ import {
 import { isIntegrationConnected } from "../../_lib/organization-integrations";
 import { getSupabaseAdmin } from "../../_lib/supabase-admin";
 
+const loadSaeChatProfile = async (
+  config: Awaited<ReturnType<typeof getOrganizationSaeConfig>>,
+  abonadoId: string,
+  listed: Parameters<typeof mapSaeChatProfile>[0]["abonado"] = null,
+) => {
+  const [detalleRes, saldoRes, serviciosRes] = await Promise.all([
+    getSaeAbonado(config, abonadoId).catch(() => null),
+    getSaeAbonadoSaldo(config, abonadoId).catch(() => null),
+    getSaeAbonadoServicios(config, abonadoId).catch(() => null),
+  ]);
+
+  return mapSaeChatProfile({
+    abonado: detalleRes?.data || listed,
+    saldo: saldoRes?.data || null,
+    servicios: serviciosRes?.data || [],
+  });
+};
+
 export const GET = async (request: NextRequest) => {
   try {
     const cedula = request.nextUrl.searchParams.get("cedula")?.trim() || "";
     const digits = cedula.replace(/\D/g, "");
-    if (digits.length < 4) {
+    const abonadoId =
+      request.nextUrl.searchParams.get("abonadoId")?.trim() || "";
+    if (!abonadoId && digits.length < 4) {
       return NextResponse.json(
-        { ok: false, error: "La cédula necesita al menos 4 dígitos" },
+        {
+          ok: false,
+          error: "Indica el abonado SAE o una cédula de al menos 4 dígitos",
+        },
         { status: 400 },
       );
     }
@@ -38,6 +61,12 @@ export const GET = async (request: NextRequest) => {
     }
 
     const config = await getOrganizationSaeConfig(context.organizationId);
+
+    if (abonadoId) {
+      const profile = await loadSaeChatProfile(config, abonadoId);
+      return NextResponse.json({ ok: true, connected: true, profile });
+    }
+
     const found = await searchSaeAbonados(config, { cedula: digits, limit: 20 });
     const matches = found.data || [];
     const picked = pickSaeContract(matches, digits);
@@ -60,18 +89,13 @@ export const GET = async (request: NextRequest) => {
           item.nroContrato === picked.idContrato,
       ) || null;
 
-    const [detalleRes, saldoRes, serviciosRes] = picked.abonadoId
-      ? await Promise.all([
-          getSaeAbonado(config, picked.abonadoId).catch(() => null),
-          getSaeAbonadoSaldo(config, picked.abonadoId).catch(() => null),
-          getSaeAbonadoServicios(config, picked.abonadoId).catch(() => null),
-        ])
-      : [null, null, null];
-    const profile = mapSaeChatProfile({
-      abonado: detalleRes?.data || listed,
-      saldo: saldoRes?.data || null,
-      servicios: serviciosRes?.data || [],
-    });
+    const profile = picked.abonadoId
+      ? await loadSaeChatProfile(config, picked.abonadoId, listed)
+      : mapSaeChatProfile({
+          abonado: listed,
+          saldo: null,
+          servicios: [],
+        });
 
     return NextResponse.json({ ok: true, connected: true, profile });
   } catch (error) {

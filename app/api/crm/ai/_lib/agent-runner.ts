@@ -75,6 +75,7 @@ export type AgentClientSnapshot = {
   zone: string | null;
   account: string | null;
   wispro_id: string | null;
+  sae_abonado_id?: string | null;
   envoicing?: string | null;
 };
 
@@ -96,6 +97,10 @@ const buildIdentityBlock = (input: {
   const billing = parseClientEnvoicing(input.client?.envoicing);
   const debtUsd =
     billing && Number.isFinite(billing.debt) ? billing.debt.toFixed(2) : "N/D";
+  const creditUsd =
+    billing && Number.isFinite(billing.credit)
+      ? Number(billing.credit).toFixed(2)
+      : "N/D";
   const serviceSuspended =
     typeof billing?.serviceSuspended === "boolean"
       ? billing.serviceSuspended
@@ -120,10 +125,19 @@ const buildIdentityBlock = (input: {
     `- zona: ${input.client?.zone || "N/D"}`,
     `- estado_cuenta_crm: ${input.client?.account || "N/D"}`,
     `- deuda_usd_crm: ${debtUsd}`,
+    `- saldo_a_favor_usd: ${creditUsd}`,
     `- service_suspended: ${serviceSuspended}`,
     `- wispro_id: ${input.client?.wispro_id || "N/D"}`,
+    `- sae_abonado_id: ${input.client?.sae_abonado_id || "N/D"}`,
     `- vinculado_wispro: ${linked ? "sí" : "no"}`,
+    "- En SAE un saldo negativo es saldo a favor: el cliente está al día y no tiene deuda.",
   ];
+
+  if (billing && (billing.credit || 0) > 0) {
+    lines.push(
+      `- El cliente tiene saldo a favor de ${creditUsd} USD. No le cobres esa mensualidad otra vez.`,
+    );
+  }
 
   if (input.openTickets?.length) {
     const ticket = input.openTickets[0];

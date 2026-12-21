@@ -1,3 +1,7 @@
+import {
+  saeCreditBalance,
+  saeOutstandingDebt,
+} from "../../../lib/sae-saldo.ts";
 import type { ClientAccountStatus } from "./types.ts";
 import { accountFromSaeContract } from "./client-directory.ts";
 import {
@@ -69,6 +73,7 @@ export type SaeBillingSnapshot = {
   source: "sae";
   debt: number;
   hasDebt: boolean;
+  credit: number;
   serviceSuspended: boolean;
   contractState: string | null;
   contractStateLabel: string | null;
@@ -134,7 +139,8 @@ export const buildSaeBillingSnapshot = (input: {
 }): SaeBillingSnapshot => {
   const abonado = input.abonado;
   const saldo = input.saldo;
-  const debt = toFiniteNumber(saldo?.saldoActual) ?? 0;
+  const debt = saeOutstandingDebt(saldo?.saldoActual) ?? 0;
+  const credit = saeCreditBalance(saldo?.saldoActual) ?? 0;
   const hasDebt = debt > 0;
   const contractState = clean(abonado?.estadoContrato);
   const contractStateLabel = saeContractStatusLabel(contractState);
@@ -154,6 +160,7 @@ export const buildSaeBillingSnapshot = (input: {
     source: "sae",
     debt,
     hasDebt,
+    credit,
     serviceSuspended: suspended,
     contractState,
     contractStateLabel,
@@ -218,6 +225,7 @@ export const serializeSaeBillingForDb = (
     source: "sae",
     debt: snapshot.debt,
     hasDebt: snapshot.hasDebt,
+    credit: snapshot.credit,
     serviceSuspended: snapshot.serviceSuspended,
     contractState: snapshot.contractState,
     contractId: snapshot.contractId,

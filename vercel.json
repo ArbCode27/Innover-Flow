@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/internal/payment-promises/sweep",
-      "schedule": "*/15 * * * *"
-    }
-  ]
-}

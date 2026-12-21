@@ -7,7 +7,7 @@ import {
 } from "@/lib/sae-cuentas";
 import type { CrmPayment } from "./crm-payments";
 import { getSupabaseAdmin } from "./supabase-admin";
-import { grantPaymentPromise } from "./payment-promises";
+import { settlePromiseAfterPaymentConfirmation } from "./payment-promises";
 import {
   getOrganizationSaeConfig,
   getSaeCuentasBancarias,
@@ -15,10 +15,7 @@ import {
   SaeApiError,
   searchSaeAbonados,
 } from "./sae-api";
-import {
-  shouldStartPromise,
-  type PaymentPromiseResult,
-} from "@/lib/payment-promise";
+import type { PaymentPromiseResult } from "@/lib/payment-promise";
 
 export class SaePaymentSyncError extends Error {
   readonly status: number;
@@ -367,7 +364,7 @@ export type SaeConciliationResult = {
 
 /**
  * Envía el pago a SAE solo con `/v1/pagos/conciliados` (registra y concilia en un paso).
- * No usa `/v1/pagos/reportes`. La promesa de 48 horas solo arranca en un éxito nuevo.
+ * No usa `/v1/pagos/reportes`. Al conciliar se cierra la promesa y la ONU queda habilitada.
  */
 export const conciliateSaePayment = async (
   supabase: SupabaseClient,
@@ -384,6 +381,7 @@ export const conciliateSaePayment = async (
 
   const initial = readSaePaymentSnapshot(payment.receipt_metadata);
   if (initial.conciliadoAt || initial.stage === "conciliada") {
+    await settlePromiseAfterPaymentConfirmation(supabase, payment);
     return { payment, newlyConciliado: false, promise: null };
   }
 
@@ -477,9 +475,8 @@ export const conciliateSaePayment = async (
     });
 
     holdClaim = false;
-    const start = shouldStartPromise({ ok: true, newly_conciliado: true });
-    const promise = start ? await grantPaymentPromise(supabase, conciliado) : null;
-    return { payment: conciliado, newlyConciliado: true, promise };
+    await settlePromiseAfterPaymentConfirmation(supabase, conciliado);
+    return { payment: conciliado, newlyConciliado: true, promise: null };
   } catch (error) {
     const message = saeErrorMessage(error, "No se pudo conciliar el pago");
     logSaeConciliado("error", {

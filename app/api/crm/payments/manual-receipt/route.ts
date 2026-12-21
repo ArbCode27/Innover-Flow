@@ -19,6 +19,7 @@ import { registerWisproPayment } from "@/app/api/crm/_lib/wispro-payment-registe
 import { resolveBillingSystem } from "@/app/crm/_lib/billing-system";
 import type { PaymentPromiseResult } from "@/lib/payment-promise";
 import { readSaePaymentSnapshot } from "@/lib/sae-cuentas";
+import { maybeGrantPromiseOnRegisteredPayment } from "@/app/api/crm/_lib/payment-promises";
 
 const bodySchema = z
   .object({
@@ -258,6 +259,10 @@ export const POST = async (request: NextRequest) => {
     if (stampError) throw stampError;
 
     let payment = (stamped || current) as typeof current;
+    const registeredPromise = await maybeGrantPromiseOnRegisteredPayment(
+      supabase,
+      payment,
+    );
     if (input.system === "wispro" && input.wisproClientId) {
       payment = { ...payment, wispro_client_id: input.wisproClientId };
     }
@@ -281,7 +286,7 @@ export const POST = async (request: NextRequest) => {
         const conciliation = await conciliateSaePayment(supabase, payment);
         payment = conciliation.payment;
         newlyConciliado = conciliation.newlyConciliado;
-        promise = conciliation.promise;
+        promise = conciliation.newlyConciliado ? null : registeredPromise;
         const snapshot = readSaePaymentSnapshot(payment.receipt_metadata);
         if (!snapshot.conciliadoAt) {
           saeWarning =
@@ -332,7 +337,10 @@ export const POST = async (request: NextRequest) => {
       payment,
       saeWarning,
       newly_conciliado: input.system === "sae" ? newlyConciliado : undefined,
-      promise: input.system === "sae" ? promise : null,
+      promise:
+        input.system === "sae"
+          ? promise ?? (input.approveInCrm ? null : registeredPromise)
+          : null,
       client_notified: confirmation.sent,
       client_notice_skipped: confirmation.skipped,
     });

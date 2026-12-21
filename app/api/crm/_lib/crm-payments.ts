@@ -11,6 +11,15 @@ import {
   listOrganizationSaeAccounts,
   uniqueReceptorBanks,
 } from "@/app/api/crm/_lib/sae-accounts";
+import { maybeGrantPromiseOnRegisteredPayment } from "@/app/api/crm/_lib/payment-promises";
+
+const grantPromiseAfterRegister = async (
+  supabase: SupabaseClient,
+  payment: CrmPayment | null,
+) => {
+  if (!payment) return;
+  await maybeGrantPromiseOnRegisteredPayment(supabase, payment);
+};
 
 export const CRM_PAYMENT_STATUSES = [
   "RECIBIDO",
@@ -437,7 +446,7 @@ export const applyCrmPaymentExtraction = async (
       }
 
       if (!data) return { ok: true, payment: null, duplicate: false };
-      // SAE sync is desk-driven (conciliar only). Intake stays CRM-local.
+      await grantPromiseAfterRegister(supabase, data);
       return { ok: true, payment: data, duplicate: false };
     }
 
@@ -461,7 +470,11 @@ export const recordCrmPayment = async (
   input: RecordCrmPaymentInput,
 ): Promise<{ ok: boolean; payment: CrmPayment | null; duplicate: boolean }> => {
   try {
-    return await insertCrmPayment(supabase, input);
+    const created = await insertCrmPayment(supabase, input);
+    if (created.ok && created.payment && !created.duplicate) {
+      await grantPromiseAfterRegister(supabase, created.payment);
+    }
+    return created;
   } catch (error) {
     console.error(`${LOG_PREFIX} persist_unexpected`, {
       error: error instanceof Error ? error.message : String(error),
@@ -540,6 +553,7 @@ const insertCrmPayment = async (
       status: data.status,
       conversationId: data.conversation_id,
     });
+    await grantPromiseAfterRegister(supabase, data);
     return { ok: true, payment: data, duplicate: false };
   }
 
@@ -1022,6 +1036,7 @@ export const updateCrmPaymentFields = async (
     throw new Error(error.message);
   }
 
+  await grantPromiseAfterRegister(supabase, data);
   return data;
 };
 
