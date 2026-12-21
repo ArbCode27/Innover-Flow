@@ -8,7 +8,7 @@ interface ClientsStatsProps {
 }
 
 export const ClientsStats = ({ clients, tickets }: ClientsStatsProps) => (
-  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+  <div className="crm-page-body grid gap-3 md:grid-cols-2 xl:grid-cols-4">
     <MetricCard title="Total" value={clients.length} description="registrados" icon={Users} />
     <MetricCard
       title="Al día"

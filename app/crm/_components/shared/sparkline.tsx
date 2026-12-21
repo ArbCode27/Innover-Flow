@@ -26,7 +26,7 @@ export const Sparkline = ({
   const area = `0,32 ${points} 100,32`;
 
   return (
-    <svg viewBox="0 0 100 32" className={className} aria-hidden="true">
+    <svg viewBox="0 0 100 32" className={`${className} transition-opacity duration-300`} aria-hidden="true">
       <polygon points={area} className={`${strokeClassName} opacity-15`} fill="currentColor" />
       <polyline
         fill="none"

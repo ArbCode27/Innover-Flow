@@ -25,7 +25,7 @@ import { EmptyState } from "../shared/empty-state";
 import { CrmButton } from "../shared/crm-button";
 import { AnimatedNumber } from "../shared/animated-number";
 import { Sparkline } from "../shared/sparkline";
-import { CrmFadeIn, CrmStagger, CrmStaggerItem } from "../shared/crm-motion";
+import { CrmCrossfade } from "../shared/crm-motion";
 import { useTeamScores } from "../../_hooks/use-team-scores";
 import { FieldDeptCard } from "./field-dept-card";
 import { OfficeDeptCard } from "./office-dept-card";
@@ -91,6 +91,15 @@ const MetricCard = ({
   </Card>
 );
 
+const KpiSkeletons = () => (
+  <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+    <Skeleton className="h-36 rounded-2xl" />
+    <Skeleton className="h-36 rounded-2xl" />
+    <Skeleton className="h-36 rounded-2xl" />
+    <Skeleton className="h-36 rounded-2xl" />
+  </section>
+);
+
 export const DashboardView = ({
   organization,
   franchiseOrganizationId,
@@ -113,6 +122,7 @@ export const DashboardView = ({
     [data],
   );
   const currency = organization?.currency || "USD";
+  const showInitialLoad = isLoading && !data;
 
   if (error && !data) {
     return (
@@ -130,136 +140,113 @@ export const DashboardView = ({
   }
 
   return (
-    <div className="crm-scrollbar min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-      <CrmFadeIn>
-        <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className={`text-xl font-semibold tracking-tight md:text-2xl ${CRM_SURFACES.textPrimary}`}>
-              Dashboard y Productividad
-            </h1>
-            <p className={`mt-1 text-sm ${CRM_SURFACES.textMuted}`}>
-              {organization?.name || "Organización"} · Oficina y técnicos de campo
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Select value={days} onValueChange={setDays}>
-              <SelectTrigger className={`w-40 ${CRM_SURFACES.input}`} aria-label="Periodo de tiempo">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="7">Últimos 7 días</SelectItem>
-                <SelectItem value="30">Últimos 30 días</SelectItem>
-                <SelectItem value="90">Últimos 90 días</SelectItem>
-              </SelectContent>
-            </Select>
-            <CrmButton
-              variant="secondary"
-              size="icon"
-              onClick={reload}
-              aria-label="Actualizar métricas">
-              <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
-            </CrmButton>
-          </div>
-        </header>
-      </CrmFadeIn>
+    <div className="crm-scrollbar crm-page-body min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className={`text-xl font-semibold tracking-tight md:text-2xl ${CRM_SURFACES.textPrimary}`}>
+            Dashboard y Productividad
+          </h1>
+          <p className={`mt-1 text-sm ${CRM_SURFACES.textMuted}`}>
+            {organization?.name || "Organización"} · Oficina y técnicos de campo
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Select value={days} onValueChange={setDays}>
+            <SelectTrigger className={`w-40 ${CRM_SURFACES.input}`} aria-label="Periodo de tiempo">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Últimos 7 días</SelectItem>
+              <SelectItem value="30">Últimos 30 días</SelectItem>
+              <SelectItem value="90">Últimos 90 días</SelectItem>
+            </SelectContent>
+          </Select>
+          <CrmButton
+            variant="secondary"
+            size="icon"
+            onClick={reload}
+            aria-label="Actualizar métricas">
+            <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
+          </CrmButton>
+        </div>
+      </header>
 
-      <CrmStagger>
+      <CrmCrossfade loading={showInitialLoad} skeleton={<KpiSkeletons />}>
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores Globales">
-          {isLoading && !data ? (
-            <>
-              <Skeleton className="h-36 rounded-2xl" />
-              <Skeleton className="h-36 rounded-2xl" />
-              <Skeleton className="h-36 rounded-2xl" />
-              <Skeleton className="h-36 rounded-2xl" />
-            </>
-          ) : (
-            <>
-              <CrmStaggerItem>
-                <MetricCard
-                  label="Conversaciones recibidas"
-                  value={(data?.metrics.received_conversations ?? 0).toLocaleString("es-VE")}
-                  numericValue={data?.metrics.received_conversations ?? 0}
-                  helper={`${data?.metrics.active_conversations ?? 0} en gestión activa`}
-                  icon={MessageSquare}
-                  sparkline={receivedSeries}
-                />
-              </CrmStaggerItem>
-              <CrmStaggerItem>
-                <MetricCard
-                  label="Conversaciones resueltas"
-                  value={(data?.metrics.resolved_conversations ?? 0).toLocaleString("es-VE")}
-                  numericValue={data?.metrics.resolved_conversations ?? 0}
-                  helper={`TMR Promedio: ${formatDuration(data?.metrics.average_resolution_ms ?? null)}`}
-                  icon={TicketCheck}
-                  sparkline={resolvedSeries}
-                />
-              </CrmStaggerItem>
-              <CrmStaggerItem>
-                <MetricCard
-                  label="1ª Respuesta promedio"
-                  value={formatDuration(data?.metrics.average_first_response_ms ?? null)}
-                  helper="Velocidad inicial de atención"
-                  icon={Clock3}
-                />
-              </CrmStaggerItem>
-              <CrmStaggerItem>
-                <MetricCard
-                  label="Recaudación validada"
-                  value={formatCurrency(data?.metrics.approved_payment_amount ?? 0, currency)}
-                  helper={`${data?.metrics.approved_payments ?? 0} pagos aprobados`}
-                  icon={Banknote}
-                />
-              </CrmStaggerItem>
-            </>
-          )}
+          <MetricCard
+            label="Conversaciones recibidas"
+            value={(data?.metrics.received_conversations ?? 0).toLocaleString("es-VE")}
+            numericValue={data?.metrics.received_conversations ?? 0}
+            helper={`${data?.metrics.active_conversations ?? 0} en gestión activa`}
+            icon={MessageSquare}
+            sparkline={receivedSeries}
+          />
+          <MetricCard
+            label="Conversaciones resueltas"
+            value={(data?.metrics.resolved_conversations ?? 0).toLocaleString("es-VE")}
+            numericValue={data?.metrics.resolved_conversations ?? 0}
+            helper={`TMR Promedio: ${formatDuration(data?.metrics.average_resolution_ms ?? null)}`}
+            icon={TicketCheck}
+            sparkline={resolvedSeries}
+          />
+          <MetricCard
+            label="1ª Respuesta promedio"
+            value={formatDuration(data?.metrics.average_first_response_ms ?? null)}
+            helper="Velocidad inicial de atención"
+            icon={Clock3}
+          />
+          <MetricCard
+            label="Recaudación validada"
+            value={formatCurrency(data?.metrics.approved_payment_amount ?? 0, currency)}
+            helper={`${data?.metrics.approved_payments ?? 0} pagos aprobados`}
+            icon={Banknote}
+          />
         </section>
-      </CrmStagger>
+      </CrmCrossfade>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-12">
-        <CrmFadeIn delay={0.12} className="xl:col-span-7">
-          <Card className={`h-full rounded-2xl border-0 ${CRM_SURFACES.elevated}`}>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base tracking-tight">
-                <TrendingUp className="size-4 text-crm-accent" />
-                Volumen de conversaciones
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading && !data ? (
-                <Skeleton className="h-52 w-full rounded-2xl" />
-              ) : (
-                <VolumeChart points={data?.daily_volume ?? []} />
-              )}
-            </CardContent>
-          </Card>
-        </CrmFadeIn>
-        <CrmFadeIn delay={0.18} className="xl:col-span-5">
-          <Card className={`h-full rounded-2xl border-0 ${CRM_SURFACES.elevated}`}>
-            <CardHeader>
-              <CardTitle className="text-base tracking-tight">Pipeline operativo</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading && !data ? (
+        <Card className={`rounded-2xl border-0 xl:col-span-7 ${CRM_SURFACES.elevated}`}>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base tracking-tight">
+              <TrendingUp className="size-4 text-crm-accent" />
+              Volumen de conversaciones
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CrmCrossfade
+              loading={showInitialLoad}
+              skeleton={<Skeleton className="h-52 w-full rounded-2xl" />}>
+              <VolumeChart points={data?.daily_volume ?? []} />
+            </CrmCrossfade>
+          </CardContent>
+        </Card>
+        <Card className={`rounded-2xl border-0 xl:col-span-5 ${CRM_SURFACES.elevated}`}>
+          <CardHeader>
+            <CardTitle className="text-base tracking-tight">Pipeline operativo</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CrmCrossfade
+              loading={showInitialLoad}
+              skeleton={
                 <div className="space-y-3">
                   <Skeleton className="h-8 w-full" />
                   <Skeleton className="h-8 w-full" />
                   <Skeleton className="h-8 w-full" />
                 </div>
-              ) : (
-                <OpsPipeline metrics={data?.metrics ?? null} />
-              )}
-            </CardContent>
-          </Card>
-        </CrmFadeIn>
+              }>
+              <OpsPipeline metrics={data?.metrics ?? null} />
+            </CrmCrossfade>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <OfficeDeptCard stats={data?.metrics.office ?? null} isLoading={isLoading && !data} />
-        <FieldDeptCard stats={data?.metrics.field ?? null} isLoading={isLoading && !data} />
+        <OfficeDeptCard stats={data?.metrics.office ?? null} isLoading={showInitialLoad} />
+        <FieldDeptCard stats={data?.metrics.field ?? null} isLoading={showInitialLoad} />
       </div>
 
       <TopPerformers topOffice={topOffice} topField={topField} />
-      <TeamProductivityTable team={team} isLoading={isLoading && !data} />
+      <TeamProductivityTable team={team} isLoading={showInitialLoad} />
     </div>
   );
 };

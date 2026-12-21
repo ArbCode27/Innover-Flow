@@ -21,6 +21,7 @@ import {
   bulkInstallationOrdersSchema,
   createInstallationOrderSchema,
 } from "@/lib/installation-orders";
+import { installationOrderPublicError } from "@/app/api/crm/_lib/installation-order-errors";
 
 const jsonError = (error: unknown) => {
   if (error instanceof CrmAuthError || error instanceof OrganizationScopeError) {
@@ -34,7 +35,7 @@ const jsonError = (error: unknown) => {
   }
   console.error("[INSTALLATION_ORDERS]", error);
   return NextResponse.json(
-    { error: error instanceof Error ? error.message : "No se pudo completar" },
+    { error: installationOrderPublicError(error) },
     { status: 500 },
   );
 };

@@ -24,7 +24,7 @@ const PipelineBar = ({
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${width}%` }} />
+        <div className={`crm-bar-fill h-full rounded-full ${tone}`} style={{ width: `${width}%` }} />
       </div>
     </div>
   );

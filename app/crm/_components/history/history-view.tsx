@@ -50,7 +50,7 @@ export const HistoryView = ({
   }
 
   return (
-    <div className="flex max-h-[100vh] min-h-0 flex-1 gap-2 overflow-hidden md:gap-3">
+    <div className="crm-page-body flex max-h-[100vh] min-h-0 flex-1 gap-2 overflow-hidden md:gap-3">
       <aside
         className={`${
           isEntryOpen ? "hidden md:flex" : "flex"

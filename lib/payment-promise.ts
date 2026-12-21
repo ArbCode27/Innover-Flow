@@ -3,11 +3,15 @@
 export const PROMISE_HOURS = 48;
 export const PROMISE_WINDOW_MS = PROMISE_HOURS * 60 * 60 * 1000;
 export const COVERAGE_TOLERANCE = 0.01;
+/** Saldo restante máximo para mantener el servicio al vencer la promesa. */
+export const PROMISE_KEEP_ENABLED_MAX_BALANCE = 0.8;
 export const BULK_ASYNC_CHUNK_SIZE = 2000;
 export const BULK_STATUS_CHUNK_SIZE = 500;
 export const BULK_STATUS_MIN_INTERVAL_MS = 30_000;
 export const SWEEP_EXPIRED_LIMIT = 15;
 export const SWEEP_PENDING_ENABLE_LIMIT = 20;
+export const SWEEP_CRON_EXPIRED_LIMIT = 80;
+export const SWEEP_CRON_PENDING_ENABLE_LIMIT = 40;
 
 export const PROMISE_REASONS = [
   "pago_menor_a_mensualidad",
@@ -481,6 +485,33 @@ export const readAccountStanding = (input: {
   );
   if (input.balance <= COVERAGE_TOLERANCE && confirmed && !pending) return "current";
   return "debt";
+};
+
+const readFiniteBalance = (value: unknown): number | null => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const parsed = Number.parseFloat(value.trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const balanceToCents = (amount: number) => Math.round(amount * 100);
+
+export type PromiseExpiryDecision = "keep_enabled" | "disable" | "unconfirmed";
+
+/**
+ * Al vencer las 48 horas: saldo cancelado o restante de hasta $0.80
+ * mantiene el servicio. Un saldo mayor se inhabilita. Sin saldo confirmado
+ * no se corta.
+ */
+export const decidePromiseExpiry = (balance: unknown): PromiseExpiryDecision => {
+  const amount = readFiniteBalance(balance);
+  if (amount == null) return "unconfirmed";
+  if (balanceToCents(amount) <= balanceToCents(PROMISE_KEEP_ENABLED_MAX_BALANCE)) {
+    return "keep_enabled";
+  }
+  return "disable";
 };
 
 export const promiseResultMessage = (

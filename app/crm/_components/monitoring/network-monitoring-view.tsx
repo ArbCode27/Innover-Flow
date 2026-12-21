@@ -752,7 +752,7 @@ export const NetworkMonitoringView = ({
     <div
       role="region"
       aria-label="Panel de Monitoreo de Red e Incidencias"
-      className="crm-scrollbar min-h-0 flex-1 overflow-y-auto p-3 md:p-6 space-y-6">
+      className="crm-scrollbar crm-page-body min-h-0 flex-1 overflow-y-auto p-3 md:p-6 space-y-6">
       {/* =========================================================================
           1. HEADER EJECUTIVO UNIFICADO
           ========================================================================= */}
@@ -772,7 +772,7 @@ export const NetworkMonitoringView = ({
               variant="outline"
               className="border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 gap-1.5 py-0.5">
               <span className="relative flex size-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="crm-soft-live absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-70" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
               </span>
               InnoverCorp Push Activo
@@ -782,7 +782,7 @@ export const NetworkMonitoringView = ({
             {metrics.totalPortsInAlert > 0 ? (
               <Badge
                 variant="destructive"
-                className="animate-pulse gap-1 font-semibold">
+                className="crm-soft-live gap-1 font-semibold">
                 <AlertCircle className="size-3" />
                 {metrics.totalPortsInAlert}{" "}
                 {metrics.totalPortsInAlert === 1
@@ -870,7 +870,7 @@ export const NetworkMonitoringView = ({
                 affectedClients.length > 0
                   ? "text-amber-600 dark:text-amber-400"
                   : "text-emerald-500",
-                isDispatchingAlert && "animate-bounce",
+                isDispatchingAlert && "crm-soft-live",
               )}
             />
             <span>
@@ -920,7 +920,7 @@ export const NetworkMonitoringView = ({
           className="relative overflow-hidden rounded-3xl border border-rose-500/40 bg-rose-500/10 p-4 backdrop-blur-md shadow-lg transition animate-in fade-in slide-in-from-top-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-md animate-bounce">
+              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-md">
                 <AlertOctagon className="size-5" />
               </div>
               <div className="space-y-0.5">

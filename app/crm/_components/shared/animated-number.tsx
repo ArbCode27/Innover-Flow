@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 
 interface AnimatedNumberProps {
@@ -12,10 +12,16 @@ interface AnimatedNumberProps {
 export const AnimatedNumber = ({
   value,
   format = (next) => Math.round(next).toLocaleString("es-VE"),
-  durationMs = 700,
+  durationMs = 520,
 }: AnimatedNumberProps) => {
   const reduceMotion = useReducedMotion();
-  const [display, setDisplay] = useState(reduceMotion ? value : 0);
+  const [display, setDisplay] = useState(value);
+  const displayRef = useRef(value);
+  const frameRef = useRef(0);
+
+  useEffect(() => {
+    displayRef.current = display;
+  }, [display]);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -23,20 +29,23 @@ export const AnimatedNumber = ({
       return;
     }
 
+    const from = displayRef.current;
+    if (from === value) return;
+
     const start = performance.now();
-    const from = 0;
-    let frame = 0;
 
     const tick = (now: number) => {
       const progress = Math.min(1, (now - start) / durationMs);
       const eased = 1 - (1 - progress) ** 3;
-      setDisplay(from + (value - from) * eased);
-      if (progress < 1) frame = requestAnimationFrame(tick);
+      const next = from + (value - from) * eased;
+      displayRef.current = next;
+      setDisplay(next);
+      if (progress < 1) frameRef.current = requestAnimationFrame(tick);
     };
 
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    frameRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameRef.current);
   }, [durationMs, reduceMotion, value]);
 
-  return <span>{format(display)}</span>;
+  return <span className="tabular-nums">{format(display)}</span>;
 };

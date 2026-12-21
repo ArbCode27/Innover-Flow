@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { CRM_FOCUS_RING } from "../../_lib/crm-theme";
 
 const crmButtonVariants = cva(
-  `${CRM_FOCUS_RING} rounded-2xl shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] disabled:opacity-60`,
+  `${CRM_FOCUS_RING} rounded-2xl shadow-sm transition-[transform,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] disabled:opacity-60`,
   {
     variants: {
       variant: {

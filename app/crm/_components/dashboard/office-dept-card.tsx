@@ -47,7 +47,7 @@ export const OfficeDeptCard = ({
         </Badge>
       </div>
     </CardHeader>
-    <CardContent className="space-y-2.5 pt-1 text-xs">
+    <CardContent className="space-y-2.5 pt-1 text-xs transition-opacity duration-300">
       {isLoading ? (
         <>
           <Skeleton className="h-9 w-full rounded-lg" />

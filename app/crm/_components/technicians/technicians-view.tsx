@@ -189,7 +189,7 @@ export const TechniciansView = ({
   };
 
   return (
-    <div className="crm-scrollbar min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+    <div className="crm-scrollbar crm-page-body min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2

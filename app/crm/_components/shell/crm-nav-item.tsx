@@ -46,15 +46,15 @@ export const CrmNavItem = ({
           : "text-slate-500 hover:bg-white/55 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-200"
       }`}>
       {isActive ? (
-        reduceMotion ? (
-          <span className="absolute inset-0 rounded-2xl bg-crm-accent-muted" />
-        ) : (
-          <motion.span
-            layoutId="crm-nav-active"
-            className="absolute inset-0 rounded-2xl bg-crm-accent-muted"
-            transition={{ duration: 0.28, ease: CRM_EASE }}
-          />
-        )
+        <motion.span
+          layoutId="crm-nav-active"
+          className="absolute inset-0 rounded-2xl bg-crm-accent-muted"
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : { duration: 0.32, ease: CRM_EASE }
+          }
+        />
       ) : null}
       <span className="relative z-10 flex size-8 items-center justify-center">
         <Icon className="size-4" aria-hidden="true" />

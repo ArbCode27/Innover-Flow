@@ -40,6 +40,7 @@ import { CrmAppearanceHydrator } from "./crm-appearance-hydrator";
 import { CrmMobileNav, CrmSidebar } from "./crm-sidebar";
 import { CrmHeader } from "./crm-header";
 import { CrmCommandPalette } from "./crm-command-palette";
+import { CrmPage } from "../shared/crm-motion";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { parseCrmAccentId, type CrmAccentId, type CrmColorMode } from "../../_lib/crm-accents";
 
@@ -253,7 +254,7 @@ export const CrmShell = () => {
             <LoadingState label="Conectando con Supabase..." />
           </div>
         ) : (
-          <>
+          <CrmPage key={activeView} className="overflow-hidden">
             {activeView === "usage" && isViewAllowed("usage", auth.agent, auth.organizationRole) ? (
               <UsageView canManage={auth.organizationRole === "owner" || auth.organizationRole === "admin"} />
             ) : null}
@@ -558,7 +559,7 @@ export const CrmShell = () => {
                 onUpdateAppearance={handleUpdateAppearance}
               />
             ) : null}
-          </>
+          </CrmPage>
         )}
       </div>
       {!shouldHideMobileNav ? (

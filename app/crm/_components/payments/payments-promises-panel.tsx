@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
+  OPEN_PROMISE_STATUSES,
   PROMISE_REASON_LABELS,
   PROMISE_STATUS_LABELS,
   canDisablePaymentPromise,
@@ -137,12 +138,12 @@ const confirmCopy = (confirm: ConfirmState) => {
     };
   }
 
-  const cutsService = canDisablePaymentPromise(confirm.promise.status);
+  const watchesExpiry = OPEN_PROMISE_STATUSES.includes(confirm.promise.status);
   return {
     title: "Eliminar promesa",
-    description: cutsService
-      ? `Se eliminará la promesa de ${name} y también se inhabilitará la ONU. Esta acción no se puede deshacer.`
-      : `Se eliminará la promesa de ${name}. Esta acción no se puede deshacer.`,
+    description: watchesExpiry
+      ? `Se eliminará la promesa de ${name}. La ONU conservará su estado actual y dejará de vigilarse el vencimiento de 48 horas. Esta acción no se puede deshacer.`
+      : `Se eliminará la promesa de ${name}. La ONU conservará su estado actual. Esta acción no se puede deshacer.`,
     confirmLabel: "Eliminar",
     pendingLabel: "Eliminando...",
     destructive: true,

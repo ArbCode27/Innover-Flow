@@ -139,7 +139,7 @@ export const CrmLogin = ({
       <div className="w-full max-w-md">
         <form
           onSubmit={handleSubmit}
-          className="w-full rounded-3xl p-8 md:p-9 crm-glass-strong shadow-2xl transition-all">
+          className="crm-page-enter w-full rounded-3xl p-8 md:p-9 crm-glass-strong shadow-2xl">
           <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-crm-accent text-crm-accent-foreground shadow-md">
             {mode === "login" ? (
               <Layers className="size-6" aria-hidden="true" />

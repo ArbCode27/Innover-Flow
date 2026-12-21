@@ -1,54 +1,30 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, useReducedMotion, type HTMLMotionProps } from "motion/react";
 import { cn } from "@/lib/utils";
 
-export const CRM_EASE = [0.16, 1, 0.3, 1] as const;
+export const CRM_EASE = [0.22, 1, 0.36, 1] as const;
 
-export const crmFadeUp = {
-  hidden: { opacity: 0, y: 15 },
-  show: { opacity: 1, y: 0 },
-};
-
-export const crmStagger = {
-  hidden: {},
-  show: {
-    transition: {
-      staggerChildren: 0.06,
-      delayChildren: 0.04,
-    },
-  },
-};
-
-interface CrmMotionProps extends HTMLMotionProps<"div"> {
+interface CrmPageProps {
   children: ReactNode;
+  className?: string;
+}
+
+export const CrmPage = ({ children, className }: CrmPageProps) => (
+  <div className={cn("crm-page-enter flex min-h-0 min-w-0 flex-1 flex-col", className)}>
+    {children}
+  </div>
+);
+
+interface CrmFadeInProps {
+  children: ReactNode;
+  className?: string;
   delay?: number;
 }
 
-export const CrmFadeIn = ({
-  children,
-  className,
-  delay = 0,
-  ...props
-}: CrmMotionProps) => {
-  const reduceMotion = useReducedMotion();
-
-  if (reduceMotion) {
-    return <div className={className}>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.36, delay, ease: CRM_EASE }}
-      {...props}>
-      {children}
-    </motion.div>
-  );
-};
+export const CrmFadeIn = ({ children, className }: CrmFadeInProps) => (
+  <div className={cn("crm-page-enter", className)}>{children}</div>
+);
 
 export const CrmStagger = ({
   children,
@@ -56,23 +32,7 @@ export const CrmStagger = ({
 }: {
   children: ReactNode;
   className?: string;
-}) => {
-  const reduceMotion = useReducedMotion();
-
-  if (reduceMotion) {
-    return <div className={className}>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      className={className}
-      variants={crmStagger}
-      initial="hidden"
-      animate="show">
-      {children}
-    </motion.div>
-  );
-};
+}) => <div className={cn("crm-page-body", className)}>{children}</div>;
 
 export const CrmStaggerItem = ({
   children,
@@ -80,19 +40,33 @@ export const CrmStaggerItem = ({
 }: {
   children: ReactNode;
   className?: string;
-}) => {
-  const reduceMotion = useReducedMotion();
+}) => <div className={className}>{children}</div>;
 
-  if (reduceMotion) {
-    return <div className={className}>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      className={cn(className)}
-      variants={crmFadeUp}
-      transition={{ duration: 0.36, ease: CRM_EASE }}>
+export const CrmCrossfade = ({
+  loading,
+  skeleton,
+  children,
+  className,
+}: {
+  loading: boolean;
+  skeleton: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) => (
+  <div className={cn("grid", className)}>
+    <div
+      className={`col-start-1 row-start-1 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        loading ? "opacity-100" : "pointer-events-none opacity-0"
+      }`}
+      aria-hidden={!loading}>
+      {skeleton}
+    </div>
+    <div
+      className={`col-start-1 row-start-1 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        loading ? "pointer-events-none opacity-0" : "opacity-100"
+      }`}
+      aria-hidden={loading}>
       {children}
-    </motion.div>
-  );
-};
+    </div>
+  </div>
+);

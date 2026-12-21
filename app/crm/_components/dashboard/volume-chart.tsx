@@ -66,7 +66,7 @@ export const VolumeChart = ({ points }: { points: VolumePoint[] }) => {
   };
 
   return (
-    <div className="relative">
+    <div className="relative transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="h-52 w-full overflow-visible"
@@ -126,7 +126,7 @@ export const VolumeChart = ({ points }: { points: VolumePoint[] }) => {
       </svg>
       {active ? (
         <div
-          className={`pointer-events-none absolute right-3 top-3 rounded-xl border px-3 py-2 text-xs shadow-md ${CRM_SURFACES.border} bg-[var(--crm-dialog)]`}>
+          className={`pointer-events-none absolute right-3 top-3 rounded-xl border px-3 py-2 text-xs shadow-md transition-opacity duration-200 ${CRM_SURFACES.border} bg-[var(--crm-dialog)]`}>
           <p className={`font-medium ${CRM_SURFACES.textPrimary}`}>{active.date}</p>
           <p className={CRM_SURFACES.textMuted}>Recibidas: {active.received}</p>
           <p className={CRM_SURFACES.textMuted}>Resueltas: {active.resolved}</p>

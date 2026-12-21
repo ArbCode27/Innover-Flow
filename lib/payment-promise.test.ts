@@ -8,6 +8,7 @@ import {
   formatPromiseRemaining,
   isOnuAdministrativelyActive,
   promiseRemainingIsUrgent,
+  decidePromiseExpiry,
   settlePromiseAfterSmartOltError,
   shouldStartPromise,
   summarizeBulkTask,
@@ -175,5 +176,26 @@ describe("settlePromiseAfterSmartOltError", () => {
     assert.equal(settled.rollbackConciliation, false);
     assert.equal(settled.promise.outcome, "failed");
     assert.equal(settled.promise.reason, "onu_enable_failed");
+  });
+});
+
+describe("decidePromiseExpiry", () => {
+  it("mantiene el servicio con deuda cancelada o saldo de hasta 0.80", () => {
+    assert.equal(decidePromiseExpiry(0), "keep_enabled");
+    assert.equal(decidePromiseExpiry(0.8), "keep_enabled");
+    assert.equal(decidePromiseExpiry("0.80"), "keep_enabled");
+    assert.equal(decidePromiseExpiry(-1.5), "keep_enabled");
+  });
+
+  it("inhabilita cuando el saldo restante supera 0.80", () => {
+    assert.equal(decidePromiseExpiry(0.81), "disable");
+    assert.equal(decidePromiseExpiry(25), "disable");
+  });
+
+  it("no decide el corte si el saldo no está confirmado", () => {
+    assert.equal(decidePromiseExpiry(null), "unconfirmed");
+    assert.equal(decidePromiseExpiry(undefined), "unconfirmed");
+    assert.equal(decidePromiseExpiry(Number.NaN), "unconfirmed");
+    assert.equal(decidePromiseExpiry("sin saldo"), "unconfirmed");
   });
 });

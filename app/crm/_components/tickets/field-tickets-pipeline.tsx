@@ -19,7 +19,7 @@ export const FieldTicketsPipeline = ({ tickets }: { tickets: FieldTicket[] }) =>
 
   return (
     <section
-      className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      className="crm-page-body mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       aria-label="Pipeline de tickets de campo">
       {COLUMNS.map((column) => {
         const count = tickets.filter((ticket) => ticket.status === column.id).length;
@@ -33,7 +33,7 @@ export const FieldTicketsPipeline = ({ tickets }: { tickets: FieldTicket[] }) =>
               {count.toLocaleString("es-VE")}
             </p>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-              <div className={`h-full rounded-full ${column.tone}`} style={{ width: `${width}%` }} />
+              <div className={`crm-bar-fill h-full rounded-full ${column.tone}`} style={{ width: `${width}%` }} />
             </div>
           </article>
         );

@@ -55,7 +55,7 @@
   --crm-glass-border: oklch(0.92 0.01 255 / 0.8);
   --crm-glass-shadow: 0 1px 2px oklch(0.4 0.03 255 / 0.04), 0 12px 32px oklch(0.4 0.03 255 / 0.08);
   --crm-dialog: oklch(0.995 0.004 255);
-  --crm-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --crm-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --crm-success: oklch(0.62 0.14 160);
   --crm-warning: oklch(0.75 0.14 75);
   --crm-danger: oklch(0.62 0.18 25);
@@ -112,7 +112,7 @@
   --crm-glass-border: oklch(1 0 0 / 0.08);
   --crm-glass-shadow: 0 1px 2px oklch(0 0 0 / 0.2), 0 16px 40px oklch(0 0 0 / 0.28);
   --crm-dialog: oklch(0.21 0.02 255);
-  --crm-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --crm-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --crm-success: oklch(0.74 0.14 160);
   --crm-warning: oklch(0.8 0.13 80);
   --crm-danger: oklch(0.7 0.16 25);
@@ -311,28 +311,28 @@ html.dark[data-crm-accent="teal"] {
 
   .crm-card-lift {
     transition:
-      transform 280ms var(--crm-ease),
-      box-shadow 280ms var(--crm-ease),
-      border-color 280ms var(--crm-ease);
+      transform 320ms var(--crm-ease),
+      box-shadow 320ms var(--crm-ease),
+      border-color 320ms var(--crm-ease);
   }
 
   .crm-card-lift:hover {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
     box-shadow:
-      0 1px 2px oklch(0.4 0.03 255 / 0.05),
-      0 16px 36px oklch(0.4 0.03 255 / 0.12);
+      0 1px 2px oklch(0.4 0.03 255 / 0.04),
+      0 10px 24px oklch(0.4 0.03 255 / 0.08);
   }
 
   .dark .crm-card-lift:hover {
     box-shadow:
-      0 1px 2px oklch(0 0 0 / 0.24),
-      0 18px 40px oklch(0 0 0 / 0.36);
+      0 1px 2px oklch(0 0 0 / 0.2),
+      0 12px 28px oklch(0 0 0 / 0.28);
   }
 
   .crm-skeleton {
     position: relative;
     overflow: hidden;
-    background: color-mix(in oklab, var(--muted) 88%, var(--crm-accent) 12%);
+    background: color-mix(in oklab, var(--muted) 92%, var(--crm-accent) 8%);
   }
 
   .crm-skeleton::after {
@@ -342,18 +342,18 @@ html.dark[data-crm-accent="teal"] {
     background: linear-gradient(
       90deg,
       transparent,
-      color-mix(in oklab, white 55%, transparent),
+      color-mix(in oklab, white 28%, transparent),
       transparent
     );
     transform: translateX(-100%);
-    animation: crm-shimmer 1.4s var(--crm-ease) infinite;
+    animation: crm-shimmer 1.8s linear infinite;
   }
 
   .dark .crm-skeleton::after {
     background: linear-gradient(
       90deg,
       transparent,
-      color-mix(in oklab, white 12%, transparent),
+      color-mix(in oklab, white 8%, transparent),
       transparent
     );
   }
@@ -365,11 +365,31 @@ html.dark[data-crm-accent="teal"] {
   .crm-pulse-dot::after {
     content: "";
     position: absolute;
-    inset: -3px;
+    inset: -2px;
     border-radius: 999px;
-    background: color-mix(in oklab, var(--crm-accent) 55%, transparent);
-    animation: crm-pulse 1.8s var(--crm-ease) infinite;
+    background: color-mix(in oklab, var(--crm-accent) 40%, transparent);
+    animation: crm-pulse 2.4s ease-in-out infinite;
     z-index: -1;
+  }
+
+  .crm-page-enter,
+  .crm-page-body > * {
+    animation: crm-section-in 0.38s var(--crm-ease) both;
+  }
+
+  .crm-page-body > *:nth-child(1) { animation-delay: 0.02s; }
+  .crm-page-body > *:nth-child(2) { animation-delay: 0.05s; }
+  .crm-page-body > *:nth-child(3) { animation-delay: 0.08s; }
+  .crm-page-body > *:nth-child(4) { animation-delay: 0.11s; }
+  .crm-page-body > *:nth-child(5) { animation-delay: 0.14s; }
+  .crm-page-body > *:nth-child(n + 6) { animation-delay: 0.16s; }
+
+  .crm-bar-fill {
+    transition: width 520ms var(--crm-ease);
+  }
+
+  .crm-soft-live {
+    animation: crm-live 2.2s ease-in-out infinite;
   }
 
   @keyframes crm-shimmer {
@@ -379,17 +399,35 @@ html.dark[data-crm-accent="teal"] {
   }
 
   @keyframes crm-pulse {
-    0% {
-      transform: scale(0.85);
-      opacity: 0.7;
-    }
-    70% {
-      transform: scale(1.35);
-      opacity: 0;
-    }
+    0%,
     100% {
-      transform: scale(1.35);
+      transform: scale(0.92);
+      opacity: 0.35;
+    }
+    50% {
+      transform: scale(1.18);
       opacity: 0;
+    }
+  }
+
+  @keyframes crm-section-in {
+    from {
+      opacity: 0.92;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes crm-live {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
     }
   }
 
@@ -401,8 +439,15 @@ html.dark[data-crm-accent="teal"] {
     }
 
     .crm-skeleton::after,
-    .crm-pulse-dot::after {
+    .crm-pulse-dot::after,
+    .crm-page-enter,
+    .crm-page-body > *,
+    .crm-soft-live {
       animation: none;
+    }
+
+    .crm-bar-fill {
+      transition: none;
     }
   }
 

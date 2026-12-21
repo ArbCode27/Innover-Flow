@@ -8,7 +8,7 @@ interface PaymentsStatsProps {
 }
 
 export const PaymentsStats = ({ total, counts }: PaymentsStatsProps) => (
-  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+  <div className="crm-page-body grid gap-3 md:grid-cols-2 xl:grid-cols-5">
     <MetricCard title="Total" value={total} description="registrados" icon={Wallet} />
     <MetricCard
       title="Recibidos"

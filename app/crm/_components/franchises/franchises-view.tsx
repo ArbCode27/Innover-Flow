@@ -335,7 +335,7 @@ export const FranchisesView = ({
   }
 
   return (
-    <div className="crm-scrollbar min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+    <div className="crm-scrollbar crm-page-body min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className={`flex items-center gap-2 text-xl font-semibold md:text-2xl ${CRM_SURFACES.textPrimary}`}>
