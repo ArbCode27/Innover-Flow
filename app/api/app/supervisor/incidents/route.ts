@@ -308,7 +308,10 @@ export const GET = async (request: NextRequest) => {
       portsSummary,
     });
   } catch (error) {
-    return toAppErrorResponse(error);
+    return toAppErrorResponse(error, {
+      code: APP_ERROR_CODES.TICKETS_LOAD_FAILED,
+      error: "No se pudieron cargar las incidencias de red.",
+    });
   }
 };
 
@@ -411,6 +414,9 @@ export const POST = async (request: NextRequest) => {
       400,
     );
   } catch (error) {
-    return toAppErrorResponse(error);
+    return toAppErrorResponse(error, {
+      code: APP_ERROR_CODES.VALIDATION_ERROR,
+      error: "No se pudo ejecutar la acción sobre la incidencia.",
+    });
   }
 };

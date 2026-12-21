@@ -16,7 +16,7 @@ describe("buildOnuTemplateBuffer", () => {
       { id: 8, name: "Ana López", cedula: "16346456" },
     ]);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer);
+    await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
     const sheet = workbook.getWorksheet("Equipos");
     assert.ok(sheet);
     assert.equal(sheet.rowCount, 3);

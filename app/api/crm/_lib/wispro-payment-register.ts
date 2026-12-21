@@ -59,10 +59,14 @@ export const registerWisproPayment = async (
   const alreadyPosted = readStoredWisproPayment(current);
   if (alreadyPosted) {
     if (options?.approve === false) return current;
-    return approveCrmPayment(supabase, {
+    const approved = await approveCrmPayment(supabase, {
       payment: current,
       wisproPayment: alreadyPosted,
     });
+    if (!approved) {
+      throw new Error("No se pudo aprobar el pago en el CRM");
+    }
+    return approved;
   }
 
   const pendingInvoices = await withOrganizationWispro(organizationId, () =>
@@ -175,10 +179,14 @@ export const registerWisproPayment = async (
     return data || prepared;
   }
 
-  return approveCrmPayment(supabase, {
+  const approved = await approveCrmPayment(supabase, {
     payment: prepared,
     expectedAmount: decision.expectedAmount,
     planAmount: decision.planAmount,
     wisproPayment,
   });
+  if (!approved) {
+    throw new Error("No se pudo aprobar el pago en el CRM");
+  }
+  return approved;
 };

@@ -126,7 +126,7 @@ const loadMatches = async (
         .in(query.column, chunk)
         .limit(1000);
       throwQuery(error);
-      for (const row of (data || []) as LocalClientRef[]) {
+      for (const row of (data || []) as unknown as LocalClientRef[]) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
         rows.push(row);

@@ -137,9 +137,9 @@ export const SaeBankImportDialog = ({
     }
   };
 
-  const destinations = preview
+  const destinations: FranchiseOption[] = preview
     ? [
-        preview.currentOrganization,
+        { ...preview.currentOrganization, saeFranchiseName: null },
         ...preview.franchises.filter((item) => item.id !== preview.currentOrganization.id),
       ]
     : [];
@@ -193,7 +193,7 @@ export const SaeBankImportDialog = ({
                         <SelectItem value={SKIP}>No importar</SelectItem>
                         {destinations.map((item) => (
                           <SelectItem key={item.id} value={item.id}>
-                            {"saeFranchiseName" in item ? franchiseLabel(item) : item.name}
+                            {franchiseLabel(item)}
                           </SelectItem>
                         ))}
                       </SelectContent>

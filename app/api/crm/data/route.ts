@@ -319,23 +319,31 @@ export const GET = async (request: NextRequest) => {
       settings,
     ] = await Promise.all([
       supabase.from("labels").select("*").eq("organization_id", context.organizationId).order("created_at"),
-      selectAllPages((from, to) =>
-        supabase
+      selectAllPages<Record<string, unknown>>(async (from, to) => {
+        const result = await supabase
           .from("clients")
           .select("*")
           .in("organization_id", readOrganizationIds)
           .order("id", { ascending: true })
-          .range(from, to),
-      ),
-      selectAllPages((from, to) =>
-        supabase
+          .range(from, to);
+        return {
+          data: (result.data || []) as Record<string, unknown>[],
+          error: result.error,
+        };
+      }),
+      selectAllPages<Record<string, unknown>>(async (from, to) => {
+        const result = await supabase
           .from("tickets")
           .select("*")
           .in("organization_id", readOrganizationIds)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
-          .range(from, to),
-      ),
+          .range(from, to);
+        return {
+          data: (result.data || []) as Record<string, unknown>[],
+          error: result.error,
+        };
+      }),
       supabase.from("conversations").select("*").in("organization_id", readOrganizationIds).order("updated_at", { ascending: false }),
       supabase
         .from("agents")

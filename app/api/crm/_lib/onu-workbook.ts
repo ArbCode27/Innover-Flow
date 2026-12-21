@@ -38,7 +38,7 @@ export const buildOnuTemplateBuffer = async (clients: OnuTemplateClient[]) => {
 
 export const parseOnuWorkbook = async (file: ArrayBuffer) => {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(Buffer.from(file));
+  await workbook.xlsx.load(Buffer.from(file) as unknown as ExcelJS.Buffer);
   const sheet = workbook.worksheets[0];
   if (!sheet) {
     return { rows: [], error: "El archivo no tiene hojas." };

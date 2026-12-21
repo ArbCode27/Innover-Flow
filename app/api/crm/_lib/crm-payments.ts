@@ -634,17 +634,21 @@ const emptyStatusCounts = (): CrmPaymentStatusCounts => ({
   ERROR: 0,
 });
 
-const restrictPayments = <Query extends { eq: (column: string, value: string) => Query; in: (column: string, values: string[]) => Query }>(
+const restrictPayments = <Query>(
   query: Query,
   organizationId?: string | string[],
-) => {
+): Query => {
+  const scoped = query as Query & {
+    eq: (column: string, value: string) => Query;
+    in: (column: string, values: string[]) => Query;
+  };
   if (Array.isArray(organizationId)) {
-    return query.in(
+    return scoped.in(
       "organization_id",
       organizationId.length ? organizationId : ["00000000-0000-0000-0000-000000000000"],
     );
   }
-  if (organizationId) return query.eq("organization_id", organizationId);
+  if (organizationId) return scoped.eq("organization_id", organizationId);
   return query;
 };
 
