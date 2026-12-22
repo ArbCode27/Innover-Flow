@@ -34,6 +34,9 @@ export const APP_ERROR_CODES = {
   TICKETS_LOAD_FAILED: "TICKETS_LOAD_FAILED",
   TICKET_NOT_FOUND: "TICKET_NOT_FOUND",
   TICKET_LOAD_FAILED: "TICKET_LOAD_FAILED",
+  INSTALLATIONS_LOAD_FAILED: "INSTALLATIONS_LOAD_FAILED",
+  INSTALLATION_NOT_FOUND: "INSTALLATION_NOT_FOUND",
+  INSTALLATION_LOAD_FAILED: "INSTALLATION_LOAD_FAILED",
   DEVICE_INVALID: "DEVICE_INVALID",
   DEVICE_REGISTER_FAILED: "DEVICE_REGISTER_FAILED",
   SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
@@ -139,6 +142,28 @@ export const toAppErrorResponse = (
       code: isNotFound ? APP_ERROR_CODES.TICKET_NOT_FOUND : ticketError.code,
       error: isNotFound ? "No encontramos este ticket." : ticketError.message,
       status: ticketError.status,
+    });
+  }
+
+  if (
+    error instanceof Error &&
+    error.name === "InstallationOrderError" &&
+    "code" in error &&
+    "status" in error
+  ) {
+    const installationError = error as Error & { code: string; status: number };
+    const isNotFound = installationError.code === "not_found";
+    const isForbidden = installationError.code === "forbidden";
+    return appErrorResponse({
+      code: isNotFound
+        ? APP_ERROR_CODES.INSTALLATION_NOT_FOUND
+        : installationError.code,
+      error: isNotFound
+        ? "No encontramos esta instalación."
+        : isForbidden
+          ? "Esta instalación no está asignada a ti."
+          : installationError.message,
+      status: installationError.status,
     });
   }
 

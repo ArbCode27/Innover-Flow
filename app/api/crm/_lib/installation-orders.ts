@@ -12,10 +12,15 @@ import {
   installationToWorkItem,
   mapInstallationMediaRow,
   mapInstallationOrderRow,
+  type InstallationMedia,
   type InstallationMediaInput,
   type InstallationOrder,
   type InstallationStatus,
 } from "@/lib/installation-orders";
+import {
+  enqueueAppPush,
+  notifyTechnicianInstallationAssignedPush,
+} from "@/lib/app-push";
 import { FieldTicketError, resolveTechnicianAssignment } from "./field-tickets";
 
 const LIST_COLUMNS =
@@ -31,6 +36,79 @@ export class InstallationOrderError extends Error {
     this.name = "InstallationOrderError";
   }
 }
+
+const INSTALLATION_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const notifyInstallationAssignedIfNeeded = (
+  supabase: SupabaseClient,
+  organizationId: string,
+  order: InstallationOrder,
+) => {
+  if (!order.employeeId) return;
+  enqueueAppPush(() =>
+    notifyTechnicianInstallationAssignedPush(supabase, {
+      organizationId,
+      technicianId: order.employeeId!,
+      installationId: order.id,
+      publicId: order.publicId > 0 ? order.publicId : null,
+      title: order.title?.trim() || null,
+      contactName: order.contactName,
+      addressText: order.addressText,
+      priority: order.priority,
+    }),
+  );
+};
+
+export const installationOwnedByTechnician = (
+  order: InstallationOrder,
+  technicianId: string,
+  phone?: string | null,
+) => {
+  if (order.employeeId && order.employeeId === technicianId) return true;
+  const phoneTail = last10Digits(phone);
+  return phoneTail.length >= 7 && order.employeePhoneLast10 === phoneTail;
+};
+
+const employeeMatchFilter = (employeeId: string, phone?: string | null) => {
+  const phoneTail = last10Digits(phone);
+  if (phoneTail.length >= 7) {
+    return {
+      kind: "or" as const,
+      value: `employee_id.eq.${employeeId},employee_phone_last10.eq.${phoneTail}`,
+    };
+  }
+  return { kind: "eq" as const, value: employeeId };
+};
+
+const attachInstallationMedia = async (
+  supabase: SupabaseClient,
+  orders: InstallationOrder[],
+) => {
+  if (!orders.length) return orders;
+  const ids = orders.map((order) => order.id);
+  const { data, error } = await supabase
+    .from("crm_installation_order_media")
+    .select("id, installation_order_id, media_url, media_kind, sort_order, created_at")
+    .in("installation_order_id", ids)
+    .order("sort_order", { ascending: true });
+  if (error) throw error;
+  const byOrder = new Map<string, InstallationMedia[]>();
+  for (const row of data || []) {
+    const orderId = String(row.installation_order_id);
+    const list = byOrder.get(orderId) || [];
+    list.push(mapInstallationMediaRow(row as Record<string, unknown>));
+    byOrder.set(orderId, list);
+  }
+  return orders.map((order) => {
+    const media = byOrder.get(order.id) || [];
+    return {
+      ...order,
+      media,
+      hasFacade: media.some((item) => item.mediaKind === "facade"),
+    };
+  });
+};
 
 const toTimestamp = (value: string | null | undefined) => {
   if (!value) return null;
@@ -334,7 +412,9 @@ export const createInstallationOrder = async (
   if (input.media) {
     await replaceMedia(supabase, organizationId, created.id, input.media);
   }
-  return getInstallationOrder(supabase, organizationId, created.id);
+  const order = await getInstallationOrder(supabase, organizationId, created.id);
+  notifyInstallationAssignedIfNeeded(supabase, organizationId, order);
+  return order;
 };
 
 export const updateInstallationOrder = async (
@@ -419,7 +499,11 @@ export const updateInstallationOrder = async (
   if (input.media) {
     await replaceMedia(supabase, organizationId, id, input.media);
   }
-  return getInstallationOrder(supabase, organizationId, id);
+  const order = await getInstallationOrder(supabase, organizationId, id);
+  if (order.employeeId && order.employeeId !== current.employeeId) {
+    notifyInstallationAssignedIfNeeded(supabase, organizationId, order);
+  }
+  return order;
 };
 
 export const reassignInstallationOrder = async (
@@ -445,7 +529,11 @@ export const reassignInstallationOrder = async (
     .eq("id", id)
     .eq("organization_id", organizationId);
   if (error) throw error;
-  return getInstallationOrder(supabase, organizationId, id);
+  const order = await getInstallationOrder(supabase, organizationId, id);
+  if (order.employeeId && order.employeeId !== current.employeeId) {
+    notifyInstallationAssignedIfNeeded(supabase, organizationId, order);
+  }
+  return order;
 };
 
 export const finalizeInstallationOrder = async (
@@ -605,4 +693,126 @@ export const loadInstallationWorkItem = async (
 ) => {
   const order = await getInstallationOrder(supabase, organizationId, id);
   return installationToWorkItem(order);
+};
+
+export const getInstallationOrderByRef = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  ref: string,
+) => {
+  const trimmed = ref.trim();
+  const isUuid = INSTALLATION_UUID_RE.test(trimmed);
+  const publicId = Number(trimmed);
+
+  let query = supabase
+    .from("crm_installation_orders")
+    .select(LIST_COLUMNS)
+    .eq("organization_id", organizationId);
+
+  query = isUuid
+    ? query.eq("id", trimmed)
+    : Number.isInteger(publicId) && publicId > 0
+      ? query.eq("public_id", publicId)
+      : query.eq("id", trimmed);
+
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    throw new InstallationOrderError("not_found", "Orden no encontrada", 404);
+  }
+  const orderId = String(data.id);
+  const media = await loadMedia(supabase, orderId);
+  return mapInstallationOrderRow(data, {
+    hasFacade: media.some((item) => item.mediaKind === "facade"),
+    media,
+  });
+};
+
+export const listInstallationOrdersForAppEmployee = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  input: {
+    employeeId: string;
+    phone?: string | null;
+    includeDone?: boolean;
+  },
+) => {
+  const match = employeeMatchFilter(input.employeeId, input.phone);
+  let pendingQuery = supabase
+    .from("crm_installation_orders")
+    .select(LIST_COLUMNS)
+    .eq("organization_id", organizationId)
+    .in("status", ["open", "scheduled"])
+    .order("created_at", { ascending: false });
+  pendingQuery =
+    match.kind === "or"
+      ? pendingQuery.or(match.value)
+      : pendingQuery.eq("employee_id", match.value);
+
+  const { data: pendingData, error: pendingError } = await pendingQuery;
+  if (pendingError) throw pendingError;
+  let orders = (pendingData || []).map((row) => mapInstallationOrderRow(row));
+
+  if (input.includeDone) {
+    let doneQuery = supabase
+      .from("crm_installation_orders")
+      .select(LIST_COLUMNS)
+      .eq("organization_id", organizationId)
+      .in("status", ["done", "cancelled"])
+      .order("closed_at", { ascending: false, nullsFirst: false })
+      .limit(50);
+    doneQuery =
+      match.kind === "or"
+        ? doneQuery.or(match.value)
+        : doneQuery.eq("employee_id", match.value);
+    const { data: doneData, error: doneError } = await doneQuery;
+    if (doneError) throw doneError;
+    orders = [
+      ...orders,
+      ...(doneData || []).map((row) => mapInstallationOrderRow(row)),
+    ];
+  }
+
+  return attachInstallationMedia(supabase, orders);
+};
+
+const startOfTodayIso = () => {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return start.toISOString();
+};
+
+export const listInstallationOrdersForSupervisorApp = async (
+  supabase: SupabaseClient,
+  organizationId: string,
+  input: {
+    status?: string;
+    technicianId?: string;
+  },
+) => {
+  const status = (input.status || "pending").trim();
+  let query = supabase
+    .from("crm_installation_orders")
+    .select(LIST_COLUMNS)
+    .eq("organization_id", organizationId);
+
+  if (input.technicianId) {
+    query = query.eq("employee_id", input.technicianId);
+  }
+
+  if (status === "pending") {
+    query = query.in("status", ["open", "scheduled"]);
+  } else if (status === "done") {
+    query = query.in("status", ["done", "cancelled"]);
+  } else if (status === "today") {
+    const todayIso = startOfTodayIso();
+    query = query.or(`created_at.gte.${todayIso},closed_at.gte.${todayIso}`);
+  }
+
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  const orders = (data || []).map((row) => mapInstallationOrderRow(row));
+  return attachInstallationMedia(supabase, orders);
 };

@@ -5,6 +5,7 @@ import {
   buildExpoChatPushMessage,
   buildExpoTicketPushMessage,
   buildExpoTechnicianTicketPushMessage,
+  buildExpoTechnicianInstallationPushMessage,
   collectUnregisteredExpoTokens,
   sendExpoPushMessages,
   type ExpoPushMessage,
@@ -387,6 +388,68 @@ export const notifyTechnicianTicketAssignedPush = async (
     console.warn(`${LOG_PREFIX} technician_push_failed`, {
       technicianId: input.technicianId,
       ticketId: input.ticketId,
+      error: error instanceof Error ? error.message : "unknown",
+    });
+  }
+};
+
+export const notifyTechnicianInstallationAssignedPush = async (
+  supabase: SupabaseClient,
+  input: {
+    organizationId: string;
+    technicianId: string;
+    installationId: string;
+    publicId: number | null;
+    title: string | null;
+    contactName?: string | null;
+    addressText?: string | null;
+    priority?: string | null;
+  },
+) => {
+  try {
+    const tokens = await loadTechnicianDeviceTokens(
+      supabase,
+      input.organizationId,
+      input.technicianId,
+    );
+
+    if (!tokens.length) {
+      console.log(`${LOG_PREFIX} no_technician_devices`, {
+        technicianId: input.technicianId,
+        installationId: input.installationId,
+      });
+      return;
+    }
+
+    const messages = tokens.map((token) =>
+      buildExpoTechnicianInstallationPushMessage({
+        token,
+        installationId: input.installationId,
+        publicId: input.publicId,
+        title: input.title,
+        contactName: input.contactName,
+        addressText: input.addressText,
+        priority: input.priority,
+      }),
+    );
+
+    const { tickets } = await sendExpoPushMessages(messages);
+    await pruneUnregisteredAppDevices(
+      supabase,
+      input.organizationId,
+      tokens,
+      tickets,
+    );
+    console.log(`${LOG_PREFIX} technician_installation_push_sent`, {
+      technicianId: input.technicianId,
+      installationId: input.installationId,
+      devices: tokens.length,
+      expoTicketIds: tickets.map((t) => t.id ?? null),
+    });
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} technician_installation_push_failed`, {
+      technicianId: input.technicianId,
+      installationId: input.installationId,
       error: error instanceof Error ? error.message : "unknown",
     });
   }

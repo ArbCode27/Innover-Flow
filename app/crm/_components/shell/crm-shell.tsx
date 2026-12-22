@@ -227,7 +227,6 @@ export const CrmShell = () => {
           shouldHideMobileNav ? "pb-0" : "pb-24"
         } md:pb-0`}>
         <CrmHeader
-          agent={auth.agent}
           organization={auth.organization}
           activeView={activeView}
           unreadCount={unreadCount}

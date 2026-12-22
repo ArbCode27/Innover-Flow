@@ -28,6 +28,18 @@ export type ExpoTechnicianTicketPushData = {
   action: "assigned";
 };
 
+export type ExpoTechnicianInstallationPushData = {
+  kind: "installation";
+  targetRole: "technician";
+  installationId: string;
+  publicId: number | null;
+  title: string | null;
+  contactName?: string | null;
+  addressText?: string | null;
+  priority?: string | null;
+  action: "assigned";
+};
+
 export type ExpoIncidentPushData = {
   kind: "pon_incident";
   board: number;
@@ -230,6 +242,48 @@ export const buildExpoTechnicianTicketPushMessage = (input: {
       publicId: input.publicId,
       title: input.title,
       clientName: input.clientName,
+      addressText: input.addressText,
+      priority: input.priority,
+      action: "assigned",
+    },
+  };
+};
+
+export const buildExpoTechnicianInstallationPushMessage = (input: {
+  token: string;
+  installationId: string;
+  publicId: number | null;
+  title: string | null;
+  contactName?: string | null;
+  addressText?: string | null;
+  priority?: string | null;
+}): ExpoPushMessage => {
+  const publicLabel = input.publicId ? `Orden #${input.publicId}` : null;
+  const title = publicLabel
+    ? `Nueva instalación asignada · ${publicLabel}`
+    : "Nueva instalación asignada";
+  const details = [input.title, input.contactName, input.addressText]
+    .filter(Boolean)
+    .join(" · ");
+  const body = details
+    ? `${details}. Toca para abrir la orden.`
+    : "Tienes una nueva instalación asignada en tu cola de trabajo.";
+
+  return {
+    to: input.token,
+    title,
+    body,
+    sound: "default",
+    channelId: "star-ticket",
+    priority: "high",
+    collapseId: `tech-installation-${input.installationId}`,
+    data: {
+      kind: "installation",
+      targetRole: "technician",
+      installationId: input.installationId,
+      publicId: input.publicId,
+      title: input.title,
+      contactName: input.contactName,
       addressText: input.addressText,
       priority: input.priority,
       action: "assigned",

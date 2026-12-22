@@ -165,12 +165,71 @@ export const GET = async (request: NextRequest) => {
       }
     }
 
+    type InstallationStats = {
+      installations_assigned: number;
+      installations_pending: number;
+      installations_closed: number;
+    };
+    const installationStatsByEmployee = new Map<string, InstallationStats>();
+    for (const tech of fieldTechnicians) {
+      installationStatsByEmployee.set(tech.id, {
+        installations_assigned: 0,
+        installations_pending: 0,
+        installations_closed: 0,
+      });
+    }
+
+    const { data: installationRows, error: installationError } = await supabase
+      .from("crm_installation_orders")
+      .select("employee_id, status, created_at, closed_at")
+      .eq("organization_id", session.organizationId)
+      .not("employee_id", "is", null)
+      .or(
+        `status.in.(open,scheduled),created_at.gte.${fromIso},closed_at.gte.${fromIso}`,
+      )
+      .limit(1000);
+
+    if (installationError) throw installationError;
+
+    for (const row of (installationRows || []) as Array<{
+      employee_id: string | null;
+      status: string;
+      created_at: string;
+      closed_at: string | null;
+    }>) {
+      const empId = String(row.employee_id || "").trim();
+      const stats = installationStatsByEmployee.get(empId);
+      if (!stats) continue;
+      const created = Date.parse(row.created_at);
+      const closed = row.closed_at ? Date.parse(row.closed_at) : NaN;
+      const inRange =
+        created >= fromMs || (Number.isFinite(closed) && closed >= fromMs);
+      if (inRange) {
+        stats.installations_assigned += 1;
+      }
+      if (row.status === "open" || row.status === "scheduled") {
+        stats.installations_pending += 1;
+      }
+      if (
+        row.status === "done" &&
+        row.closed_at &&
+        Date.parse(row.closed_at) >= fromMs
+      ) {
+        stats.installations_closed += 1;
+      }
+    }
+
     const metrics = fieldTechnicians.map((tech) => {
       const stats = statsByEmployee.get(tech.id) || {
         assigned: 0,
         pending: 0,
         closed: 0,
         avg_close_hours: null,
+      };
+      const installationStats = installationStatsByEmployee.get(tech.id) || {
+        installations_assigned: 0,
+        installations_pending: 0,
+        installations_closed: 0,
       };
 
       const closeRate =
@@ -186,6 +245,9 @@ export const GET = async (request: NextRequest) => {
         closed: stats.closed,
         close_rate_pct: closeRate,
         avg_close_hours: stats.avg_close_hours,
+        installations_assigned: installationStats.installations_assigned,
+        installations_pending: installationStats.installations_pending,
+        installations_closed: installationStats.installations_closed,
       };
     });
 

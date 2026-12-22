@@ -3,13 +3,11 @@
 import { Bell, Search } from "lucide-react";
 import { CRM_NAV_ITEMS } from "../../_lib/constants";
 import { CRM_FOCUS_RING, CRM_PANEL, CRM_SURFACES } from "../../_lib/crm-theme";
-import type { Agent, CrmView, Organization } from "../../_lib/types";
-import { AvatarInitials } from "../shared/avatar-initials";
+import type { CrmView, Organization } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { CrmThemeToggle } from "./crm-theme-toggle";
 
 interface CrmHeaderProps {
-  agent: Agent;
   organization: Organization | null;
   activeView: CrmView;
   unreadCount?: number;
@@ -20,7 +18,6 @@ interface CrmHeaderProps {
 }
 
 export const CrmHeader = ({
-  agent,
   organization,
   activeView,
   unreadCount = 0,
@@ -91,28 +88,6 @@ export const CrmHeader = ({
       </CrmButton>
 
       <CrmThemeToggle className="size-9" />
-
-      <div className="hidden items-center gap-2 sm:flex">
-        <AvatarInitials
-          name={agent.name}
-          initials={agent.initials}
-          color={agent.avatar_color}
-          bg={agent.avatar_bg}
-          size="sm"
-        />
-        <div className="min-w-0">
-          <p className={`truncate text-xs font-medium ${CRM_SURFACES.textPrimary}`}>
-            {agent.name}
-          </p>
-          <p className={`truncate text-[11px] ${CRM_SURFACES.textMuted}`}>
-            {agent.status === "online"
-              ? "En línea"
-              : agent.status === "busy"
-                ? "Ocupado"
-                : "Desconectado"}
-          </p>
-        </div>
-      </div>
     </header>
   );
 };
