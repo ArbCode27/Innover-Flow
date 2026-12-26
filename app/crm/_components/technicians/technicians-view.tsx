@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import type { Technician } from "@/lib/field-tickets/types";
@@ -14,6 +14,9 @@ import {
 } from "./technician-form-dialog";
 import { TechnicianDetailDialog } from "./technician-detail-dialog";
 import { TechniciansTable } from "./technicians-table";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
 
 interface TechniciansViewProps {
   organizationRole: OrganizationRole | null;
@@ -39,6 +42,15 @@ export const TechniciansView = ({
   );
   const [viewingTechnician, setViewingTechnician] = useState<Technician | null>(
     null,
+  );
+  const technicianIds = useMemo(
+    () => technicians.map((technician) => technician.id),
+    [technicians],
+  );
+  const selection = useTableSelection(technicianIds);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
+  const selectedTechnicians = technicians.filter((technician) =>
+    selection.selectedIds.includes(technician.id),
   );
 
   const loadTechnicians = useCallback(async () => {
@@ -150,6 +162,7 @@ export const TechniciansView = ({
       setTechnicians((current) =>
         current.filter((item) => item.id !== technician.id),
       );
+      selection.removeIds([technician.id]);
       if (viewingTechnician?.id === technician.id) {
         setViewingTechnician(null);
       }
@@ -158,6 +171,93 @@ export const TechniciansView = ({
       toast.error(
         error instanceof Error ? error.message : "No se pudo eliminar",
       );
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!canEdit || !selectedTechnicians.length || isBulkBusy) return;
+    const confirmed = window.confirm(
+      `¿Eliminar ${selectedTechnicians.length} técnicos del catálogo? Los tickets históricos no se borran.`,
+    );
+    if (!confirmed) return;
+
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedTechnicians, async (technician) => {
+        const response = await fetch(
+          `/api/crm/technicians?id=${encodeURIComponent(technician.id)}`,
+          { method: "DELETE" },
+        );
+        const payload = (await response.json()) as { error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || "No se pudo eliminar");
+        }
+      });
+      const deletedIds = selectedTechnicians.map((technician) => technician.id);
+      if (!result.failed) {
+        setTechnicians((current) =>
+          current.filter((item) => !deletedIds.includes(item.id)),
+        );
+        selection.clear();
+      } else {
+        await loadTechnicians();
+        selection.clear();
+      }
+      if (viewingTechnician && deletedIds.includes(viewingTechnician.id)) {
+        setViewingTechnician(null);
+      }
+      const message = bulkResultMessage(result, {
+        singular: "técnico",
+        plural: "técnicos",
+        verb: "eliminados",
+      });
+      if (result.failed) toast.error(message);
+      else toast.success(message);
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkAppEnabled = async (appEnabled: boolean) => {
+    if (!canEdit || !selectedTechnicians.length || isBulkBusy) return;
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedTechnicians, async (technician) => {
+        const response = await fetch("/api/crm/technicians", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: technician.id,
+            name: technician.name,
+            phone: technician.phone,
+            document: technician.document,
+            is_supervisor: technician.isSupervisor,
+            app_enabled: appEnabled,
+          }),
+        });
+        const payload = (await response.json()) as {
+          data?: Technician;
+          error?: string;
+        };
+        if (!response.ok || !payload.data) {
+          throw new Error(payload.error || "No se pudo actualizar el técnico");
+        }
+        setTechnicians((current) =>
+          current.map((item) => (item.id === payload.data!.id ? payload.data! : item)),
+        );
+      });
+      const message = bulkResultMessage(result, {
+        singular: "técnico",
+        plural: "técnicos",
+        verb: appEnabled ? "con app activa" : "con app inactiva",
+      });
+      if (result.failed) toast.error(message);
+      else {
+        toast.success(message);
+        selection.clear();
+      }
+    } finally {
+      setIsBulkBusy(false);
     }
   };
 
@@ -252,9 +352,52 @@ export const TechniciansView = ({
             {technicians.length}{" "}
             {technicians.length === 1 ? "registro" : "registros"}
           </p>
+          {canEdit ? (
+            <div className="mb-3">
+              <BulkActionsBar
+                selectedCount={selection.selectedIds.length}
+                noun={
+                  selection.selectedIds.length === 1
+                    ? "técnico seleccionado"
+                    : "técnicos seleccionados"
+                }
+                disabled={isBulkBusy}
+                onClear={selection.clear}>
+                <CrmButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={isBulkBusy}
+                  onClick={() => void handleBulkAppEnabled(true)}>
+                  Activar app
+                </CrmButton>
+                <CrmButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={isBulkBusy}
+                  onClick={() => void handleBulkAppEnabled(false)}>
+                  Desactivar app
+                </CrmButton>
+                <CrmButton
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  disabled={isBulkBusy}
+                  onClick={() => void handleBulkDelete()}>
+                  Eliminar seleccionados
+                </CrmButton>
+              </BulkActionsBar>
+            </div>
+          ) : null}
           <TechniciansTable
             technicians={technicians}
             canEdit={canEdit}
+            selectedIds={selection.selectedIds}
+            allSelected={selection.allSelected}
+            someSelected={selection.someSelected}
+            onToggleSelect={selection.toggle}
+            onToggleSelectAll={selection.toggleAll}
             onView={handleOpenView}
             onEdit={handleOpenEdit}
             onDelete={(technician) => void handleDelete(technician)}

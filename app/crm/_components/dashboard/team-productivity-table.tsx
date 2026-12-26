@@ -18,6 +18,14 @@ import type { Role, TeamRow } from "@/lib/scoring";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
 import { AvatarInitials } from "../shared/avatar-initials";
 import { renderRoleMetricCells } from "./team-row-cells";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
+import { CrmButton } from "../shared/crm-button";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
+import { toast } from "sonner";
 
 type RoleFilter = "all" | Role;
 
@@ -52,6 +60,38 @@ export const TeamProductivityTable = ({
     if (roleFilter === "all") return team;
     return team.filter((row) => row.role === roleFilter);
   }, [roleFilter, team]);
+  const filteredIds = useMemo(() => filtered.map((row) => row.id), [filtered]);
+  const selection = useTableSelection(filteredIds);
+  const selectedRows = filtered.filter((row) => selection.selectedIds.includes(row.id));
+
+  const handleExportSelected = () => {
+    if (!selectedRows.length) return;
+    const header = ["Nombre", "Rol", "Score", "Ranking"];
+    const lines = selectedRows.map((row) =>
+      [
+        row.name,
+        row.role === "office" ? "Oficina" : "Campo",
+        String(row.score),
+        String(row.rankInRole),
+      ]
+        .map((value) => `"${value.replace(/"/g, '""')}"`)
+        .join(","),
+    );
+    const blob = new Blob([[header.join(","), ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "productividad-equipo.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(
+      selectedRows.length === 1
+        ? "Se exportó 1 integrante"
+        : `Se exportaron ${selectedRows.length} integrantes`,
+    );
+  };
 
   return (
     <Card className={`mt-5 rounded-2xl border-0 ${CRM_SURFACES.elevated}`}>
@@ -91,6 +131,20 @@ export const TeamProductivityTable = ({
         </Tabs>
       </CardHeader>
       <CardContent className="overflow-x-auto p-0 sm:p-4 sm:pt-0">
+        <div className="px-4 pb-3 sm:px-0">
+          <BulkActionsBar
+            selectedCount={selection.selectedIds.length}
+            noun={
+              selection.selectedIds.length === 1
+                ? "integrante seleccionado"
+                : "integrantes seleccionados"
+            }
+            onClear={selection.clear}>
+            <CrmButton type="button" size="sm" variant="secondary" onClick={handleExportSelected}>
+              Exportar seleccionados
+            </CrmButton>
+          </BulkActionsBar>
+        </div>
         {isLoading ? (
           <div className="space-y-2 p-4">
             <Skeleton className="h-10 w-full" />
@@ -111,6 +165,13 @@ export const TeamProductivityTable = ({
           <Table className="min-w-[760px] text-xs sm:text-sm">
             <TableHeader className={CRM_SURFACES.textMuted}>
               <TableRow className="border-b border-black/5 hover:bg-transparent dark:border-white/10">
+                <TableHead className="w-10 pb-3 pl-4">
+                  <TableSelectCheckbox
+                    checked={headerSelectState(selection.allSelected, selection.someSelected)}
+                    onCheckedChange={selection.toggleAll}
+                    label="Seleccionar todos los integrantes"
+                  />
+                </TableHead>
                 <TableHead className="pb-3 pl-4 font-medium">Asesor</TableHead>
                 <TableHead className="pb-3 font-medium">Rol</TableHead>
                 <TableHead className="pb-3 font-medium">Gestión de Entrada</TableHead>
@@ -124,6 +185,13 @@ export const TeamProductivityTable = ({
                 <TableRow
                   key={row.id}
                   className="border-b border-black/5 transition-colors hover:bg-black/[0.02] dark:border-white/5 dark:hover:bg-white/[0.02]">
+                  <TableCell className="py-3 pl-4">
+                    <TableSelectCheckbox
+                      checked={selection.isSelected(row.id)}
+                      onCheckedChange={() => selection.toggle(row.id)}
+                      label={`Seleccionar a ${row.name}`}
+                    />
+                  </TableCell>
                   <TableCell className="py-3 pl-4">
                     <div className="flex items-center gap-2.5">
                       <AvatarInitials name={row.name} size="sm" />

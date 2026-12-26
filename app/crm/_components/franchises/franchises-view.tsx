@@ -44,6 +44,13 @@ import type { FranchiseOption, OrganizationRole } from "../../_lib/types";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
 import { LoadingState } from "../shared/loading-state";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 const SAE_DEFAULT_URL = "https://apiservice.saeplus.com";
 
@@ -121,7 +128,7 @@ export const FranchisesView = ({
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<FranchiseDraft | null>(null);
   const [detail, setDetail] = useState<FranchiseOption | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<FranchiseOption | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<FranchiseOption | FranchiseOption[] | null>(null);
   const [access, setAccess] = useState<AccessDraft | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -169,6 +176,14 @@ export const FranchisesView = ({
         || left.name.localeCompare(right.name, "es"),
     );
   }, [franchises, search]);
+  const visibleFranchiseIds = useMemo(
+    () => visibleFranchises.map((item) => item.id),
+    [visibleFranchises],
+  );
+  const selection = useTableSelection(visibleFranchiseIds);
+  const selectedFranchises = franchises.filter((item) =>
+    selection.selectedIds.includes(item.id),
+  );
 
   const clientTotal = franchises.reduce((sum, item) => sum + (item.clientCount || 0), 0);
 
@@ -242,20 +257,77 @@ export const FranchisesView = ({
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
+    const targets = Array.isArray(pendingDelete) ? pendingDelete : [pendingDelete];
     setIsSaving(true);
     try {
-      const response = await fetch("/api/crm/franchises", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: pendingDelete.id, confirm: true }),
+      const result = await runBulkSequential(targets, async (franchise) => {
+        const response = await fetch("/api/crm/franchises", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: franchise.id, confirm: true }),
+        });
+        const payload = (await response.json()) as { error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || "No se pudo eliminar la franquicia");
+        }
       });
-      const payload = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        toast.error(payload.error || "No se pudo eliminar la franquicia");
-        return;
+      if (result.failed) {
+        toast.error(
+          bulkResultMessage(result, {
+            singular: "franquicia",
+            plural: "franquicias",
+            verb: "eliminadas",
+          }),
+        );
+      } else {
+        toast.success(
+          targets.length > 1
+            ? `${targets.length} franquicias eliminadas`
+            : "Franquicia eliminada",
+        );
       }
-      toast.success("Franquicia eliminada");
       setPendingDelete(null);
+      selection.clear();
+      await loadFranchises();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleBulkStatus = async (status: "active" | "suspended") => {
+    if (!canEdit || !selectedFranchises.length || isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await runBulkSequential(selectedFranchises, async (franchise) => {
+        const saeFranchiseName = (franchise.saeFranchiseName || franchise.name).trim();
+        if (franchise.name.trim().length < 2 || saeFranchiseName.length < 2) {
+          throw new Error(`${franchise.name} no tiene un nombre SAE válido`);
+        }
+        const response = await fetch("/api/crm/franchises", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: franchise.id,
+            name: franchise.name,
+            saeFranchiseName,
+            status,
+          }),
+        });
+        const payload = (await response.json()) as { error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || "No se pudo actualizar la franquicia");
+        }
+      });
+      const message = bulkResultMessage(result, {
+        singular: "franquicia",
+        plural: "franquicias",
+        verb: status === "active" ? "activadas" : "suspendidas",
+      });
+      if (result.failed) toast.error(message);
+      else {
+        toast.success(message);
+        selection.clear();
+      }
       await loadFranchises();
     } finally {
       setIsSaving(false);
@@ -388,10 +460,50 @@ export const FranchisesView = ({
         />
       </div>
 
+      {canEdit ? (
+        <div className="mb-4">
+          <BulkActionsBar
+            selectedCount={selection.selectedIds.length}
+            noun={
+              selection.selectedIds.length === 1
+                ? "franquicia seleccionada"
+                : "franquicias seleccionadas"
+            }
+            disabled={isSaving}
+            onClear={selection.clear}>
+            <CrmButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={isSaving}
+              onClick={() => void handleBulkStatus("active")}>
+              Activar seleccionadas
+            </CrmButton>
+            <CrmButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={isSaving}
+              onClick={() => void handleBulkStatus("suspended")}>
+              Suspender seleccionadas
+            </CrmButton>
+            <CrmButton
+              type="button"
+              size="sm"
+              variant="danger"
+              disabled={isSaving}
+              onClick={() => setPendingDelete(selectedFranchises)}>
+              Eliminar seleccionadas
+            </CrmButton>
+          </BulkActionsBar>
+        </div>
+      ) : null}
+
       <div className={CRM_TABLE}>
         <div className="overflow-x-auto">
           <Table className="min-w-[1080px] table-fixed">
             <colgroup>
+              <col className="w-10" />
               <col className="w-[18%]" />
               <col className="w-[9%]" />
               <col className="w-[8%]" />
@@ -403,6 +515,13 @@ export const FranchisesView = ({
             </colgroup>
             <TableHeader>
               <TableRow className={`${CRM_SURFACES.border} bg-white/40 hover:bg-white/40 dark:bg-white/[0.04] dark:hover:bg-white/[0.04]`}>
+                <TableHead className="w-10 px-3">
+                  <TableSelectCheckbox
+                    checked={headerSelectState(selection.allSelected, selection.someSelected)}
+                    onCheckedChange={selection.toggleAll}
+                    label="Seleccionar todas las franquicias"
+                  />
+                </TableHead>
                 <TableHead className={`px-5 py-3.5 text-xs font-semibold tracking-wide uppercase ${CRM_SURFACES.textMuted}`}>
                   Franquicia
                 </TableHead>
@@ -433,6 +552,13 @@ export const FranchisesView = ({
               {visibleFranchises.length ? (
                 visibleFranchises.map((item) => (
                   <TableRow key={item.id} className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}>
+                    <TableCell className="px-3 py-4">
+                      <TableSelectCheckbox
+                        checked={selection.isSelected(item.id)}
+                        onCheckedChange={() => selection.toggle(item.id)}
+                        label={`Seleccionar ${item.name}`}
+                      />
+                    </TableCell>
                     <TableCell className="px-5 py-4 whitespace-normal">
                       <p className={`font-medium ${CRM_SURFACES.textPrimary}`}>{item.name}</p>
                       <p className={`mt-0.5 text-xs ${CRM_SURFACES.textMuted}`}>
@@ -556,7 +682,7 @@ export const FranchisesView = ({
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={8} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
+                  <TableCell colSpan={9} className={`py-8 text-center ${CRM_SURFACES.textMuted}`}>
                     {franchises.length ? "Ninguna franquicia coincide con la búsqueda." : "Todavía no hay franquicias."}
                   </TableCell>
                 </TableRow>
@@ -888,9 +1014,15 @@ export const FranchisesView = ({
       <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Eliminar {pendingDelete?.name}</DialogTitle>
+            <DialogTitle>
+              {Array.isArray(pendingDelete)
+                ? `Eliminar ${pendingDelete.length} franquicias`
+                : `Eliminar ${pendingDelete?.name}`}
+            </DialogTitle>
             <DialogDescription>
-              Se elimina {pendingDelete?.name} y, con ella, sus {formatCount(pendingDelete?.clientCount)} clientes, chats, tickets y pagos.
+              {Array.isArray(pendingDelete)
+                ? `Se eliminan ${pendingDelete.length} franquicias y, con ellas, sus clientes, chats, tickets y pagos.`
+                : `Se elimina ${pendingDelete?.name} y, con ella, sus ${formatCount(pendingDelete?.clientCount)} clientes, chats, tickets y pagos.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -14,10 +14,19 @@ import type { Technician } from "@/lib/field-tickets/types";
 import { CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
 import { CrmButton } from "../shared/crm-button";
 import { EmptyState } from "../shared/empty-state";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 interface TechniciansTableProps {
   technicians: Technician[];
   canEdit: boolean;
+  selectedIds: string[];
+  allSelected: boolean;
+  someSelected: boolean;
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAll: () => void;
   onView: (technician: Technician) => void;
   onEdit: (technician: Technician) => void;
   onDelete: (technician: Technician) => void;
@@ -26,6 +35,11 @@ interface TechniciansTableProps {
 export const TechniciansTable = ({
   technicians,
   canEdit,
+  selectedIds,
+  allSelected,
+  someSelected,
+  onToggleSelect,
+  onToggleSelectAll,
   onView,
   onEdit,
   onDelete,
@@ -48,6 +62,13 @@ export const TechniciansTable = ({
         <Table className="min-w-[760px]">
           <TableHeader>
             <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
+              <TableHead className="w-10">
+                <TableSelectCheckbox
+                  checked={headerSelectState(allSelected, someSelected)}
+                  onCheckedChange={onToggleSelectAll}
+                  label="Seleccionar todos los técnicos"
+                />
+              </TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Nombre</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>
                 Cédula / Doc
@@ -68,6 +89,13 @@ export const TechniciansTable = ({
                 key={technician.id}
                 className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}
               >
+                <TableCell>
+                  <TableSelectCheckbox
+                    checked={selectedIds.includes(technician.id)}
+                    onCheckedChange={() => onToggleSelect(technician.id)}
+                    label={`Seleccionar a ${technician.name}`}
+                  />
+                </TableCell>
                 <TableCell>
                   <span
                     className={`font-medium ${CRM_SURFACES.textPrimary}`}

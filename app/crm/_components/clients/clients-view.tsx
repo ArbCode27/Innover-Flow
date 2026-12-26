@@ -21,6 +21,9 @@ import { ClientFormDialog } from "./client-form-dialog";
 import { ClientsControls, ClientsPagination } from "./clients-controls";
 import { ClientsStats } from "./clients-stats";
 import { CRM_SURFACES } from "../../_lib/crm-theme";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
 import { ClientsTable } from "./clients-table";
 import { runOnuImport, type OnuImportProgress } from "../../_lib/run-onu-import";
 import {
@@ -56,6 +59,7 @@ export const ClientsView = ({
   const [query, setQuery] = useState<ClientListQuery>(EMPTY_CLIENT_LIST_QUERY);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_CLIENT_PAGE_SIZE);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
 
   const filteredClients = useMemo(
     () => filterClients(clients, tickets, query),
@@ -67,7 +71,17 @@ export const ClientsView = ({
     () => sliceClientPage(filteredClients, page, pageSize),
     [filteredClients, page, pageSize],
   );
+  const pageClientIds = useMemo(
+    () => currentPage.items.map((client) => client.id),
+    [currentPage.items],
+  );
+  const selection = useTableSelection(pageClientIds);
   const filtersActive = hasActiveClientFilters(query);
+
+  const selectedClients = useMemo(
+    () => clients.filter((client) => selection.selectedIds.includes(client.id)),
+    [clients, selection.selectedIds],
+  );
 
   const handleQueryChange = (next: ClientListQuery) => {
     setQuery(next);
@@ -120,11 +134,88 @@ export const ClientsView = ({
 
     try {
       await onDeleteClient(client.id);
+      selection.removeIds([client.id]);
       if (viewingClient?.id === client.id) setViewingClient(null);
       if (editingClient?.id === client.id) setEditingClient(null);
       toast.success("Cliente eliminado");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo eliminar el cliente");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedClients.length || isBulkBusy) return;
+    const confirmed = window.confirm(
+      `¿Eliminar ${selectedClients.length} clientes? Se quitan sus tickets y el acceso a la app. Las conversaciones quedan sin cliente vinculado.`,
+    );
+    if (!confirmed) return;
+
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedClients, async (client) => {
+        await onDeleteClient(client.id);
+      });
+      selection.clear();
+      if (viewingClient && selectedClients.some((client) => client.id === viewingClient.id)) {
+        setViewingClient(null);
+      }
+      if (editingClient && selectedClients.some((client) => client.id === editingClient.id)) {
+        setEditingClient(null);
+      }
+      if (result.failed) {
+        toast.error(
+          bulkResultMessage(result, {
+            singular: "cliente",
+            plural: "clientes",
+            verb: "eliminados",
+          }),
+        );
+      } else {
+        toast.success(
+          bulkResultMessage(result, {
+            singular: "cliente",
+            plural: "clientes",
+            verb: "eliminados",
+          }),
+        );
+      }
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkAppEnabled = async (appEnabled: boolean) => {
+    if (!selectedClients.length || isBulkBusy) return;
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedClients, async (client) => {
+        const phone = (client.phone || "").trim();
+        if (phone.replace(/\D/g, "").length < 8) {
+          throw new Error(`${client.name} no tiene un teléfono válido`);
+        }
+        await onUpdateClient({
+          id: client.id,
+          name: client.name,
+          phone,
+          cedula: client.cedula ?? null,
+          plan: client.plan ?? null,
+          zone: client.zone ?? null,
+          account: client.account || "Prospecto",
+          app_enabled: appEnabled,
+        });
+      });
+      const message = bulkResultMessage(result, {
+        singular: "cliente",
+        plural: "clientes",
+        verb: appEnabled ? "con app habilitada" : "con app desactivada",
+      });
+      if (result.failed) toast.error(message);
+      else {
+        toast.success(message);
+        selection.clear();
+      }
+    } finally {
+      setIsBulkBusy(false);
     }
   };
 
@@ -279,14 +370,49 @@ export const ClientsView = ({
             onClear={handleClearFilters}
           />
         ) : null}
+        <BulkActionsBar
+          selectedCount={selection.selectedIds.length}
+          noun={selection.selectedIds.length === 1 ? "cliente seleccionado" : "clientes seleccionados"}
+          disabled={isBulkBusy}
+          onClear={selection.clear}>
+          <CrmButton
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={isBulkBusy}
+            onClick={() => void handleBulkAppEnabled(true)}>
+            Habilitar app
+          </CrmButton>
+          <CrmButton
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={isBulkBusy}
+            onClick={() => void handleBulkAppEnabled(false)}>
+            Desactivar app
+          </CrmButton>
+          <CrmButton
+            type="button"
+            size="sm"
+            variant="danger"
+            disabled={isBulkBusy}
+            onClick={() => void handleBulkDelete()}>
+            Eliminar seleccionados
+          </CrmButton>
+        </BulkActionsBar>
         <ClientsTable
           clients={currentPage.items}
           tickets={tickets}
+          selectedIds={selection.selectedIds}
+          allSelected={selection.allSelected}
+          someSelected={selection.someSelected}
           emptyMessage={
             clients.length
               ? "Ningún cliente coincide con la búsqueda o los filtros."
               : "Sin clientes aún."
           }
+          onToggleSelect={selection.toggle}
+          onToggleSelectAll={selection.toggleAll}
           onView={setViewingClient}
           onEdit={handleOpenEdit}
           onDelete={(client) => void handleDelete(client)}

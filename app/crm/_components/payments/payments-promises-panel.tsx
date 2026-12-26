@@ -56,6 +56,13 @@ import { CRM_DIALOG, CRM_FOCUS_RING, CRM_MENU, CRM_MENU_ITEM, CRM_SURFACES } fro
 import { CrmButton } from "../shared/crm-button";
 import { LoadingState } from "../shared/loading-state";
 import { PaymentsPagination } from "./payments-filters";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 const PAGE_SIZE = 10;
 
@@ -85,10 +92,15 @@ const STATUS_BADGE: Record<
 
 type PromiseAction = "retry" | "disable" | "delete";
 
-type ConfirmState = {
-  type: "disable" | "delete";
-  promise: PaymentPromiseRow;
-};
+type ConfirmState =
+  | {
+      type: "disable" | "delete";
+      promise: PaymentPromiseRow;
+    }
+  | {
+      type: "disable" | "delete";
+      promises: PaymentPromiseRow[];
+    };
 
 type PromisesPayload = {
   ok?: boolean;
@@ -129,24 +141,39 @@ const actionSuccess: Record<PromiseAction, string> = {
   delete: "Se eliminó la promesa",
 };
 
+const confirmTargets = (confirm: ConfirmState) =>
+  "promises" in confirm ? confirm.promises : [confirm.promise];
+
 const confirmCopy = (confirm: ConfirmState) => {
-  const name = confirm.promise.clientName;
+  const targets = confirmTargets(confirm);
+  const count = targets.length;
+  const name = targets[0]?.clientName || "el cliente";
   if (confirm.type === "disable") {
     return {
-      title: "Inhabilitar servicio",
-      description: `Se cortará el servicio de ${name} y la promesa quedará cancelada.`,
+      title: count > 1 ? `Inhabilitar ${count} servicios` : "Inhabilitar servicio",
+      description:
+        count > 1
+          ? `Se cortará el servicio de ${count} clientes y sus promesas quedarán canceladas.`
+          : `Se cortará el servicio de ${name} y la promesa quedará cancelada.`,
       confirmLabel: "Inhabilitar",
       pendingLabel: "Inhabilitando...",
       destructive: false,
     };
   }
 
-  const watchesExpiry = OPEN_PROMISE_STATUSES.includes(confirm.promise.status);
+  const watchesExpiry = targets.some((promise) =>
+    OPEN_PROMISE_STATUSES.includes(promise.status),
+  );
   return {
-    title: "Eliminar promesa",
-    description: watchesExpiry
-      ? `Se eliminará la promesa de ${name}. La ONU conservará su estado actual y dejará de vigilarse el vencimiento de 48 horas. Esta acción no se puede deshacer.`
-      : `Se eliminará la promesa de ${name}. La ONU conservará su estado actual. Esta acción no se puede deshacer.`,
+    title: count > 1 ? `Eliminar ${count} promesas` : "Eliminar promesa",
+    description:
+      count > 1
+        ? watchesExpiry
+          ? `Se eliminarán ${count} promesas. Las ONU conservarán su estado actual y dejará de vigilarse el vencimiento de 48 horas. Esta acción no se puede deshacer.`
+          : `Se eliminarán ${count} promesas. Las ONU conservarán su estado actual. Esta acción no se puede deshacer.`
+        : watchesExpiry
+          ? `Se eliminará la promesa de ${name}. La ONU conservará su estado actual y dejará de vigilarse el vencimiento de 48 horas. Esta acción no se puede deshacer.`
+          : `Se eliminará la promesa de ${name}. La ONU conservará su estado actual. Esta acción no se puede deshacer.`,
     confirmLabel: "Eliminar",
     pendingLabel: "Eliminando...",
     destructive: true,
@@ -262,6 +289,11 @@ export const PaymentsPromisesPanel = ({
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+  const pagePromiseIds = pageRows.map((promise) => promise.id);
+  const selection = useTableSelection(pagePromiseIds);
+  const selectedPromises = promises.filter((promise) =>
+    selection.selectedIds.includes(promise.id),
+  );
   const hasActiveFilters = Boolean(searchTerm.trim()) || statusFilter !== "all";
   const isBusy = Boolean(busyId);
 
@@ -297,6 +329,26 @@ export const PaymentsPromisesPanel = ({
     if (busyRef.current) return;
     setActionError(null);
     setConfirm({ type: "delete", promise });
+  };
+
+  const handleOpenBulkDisable = () => {
+    if (busyRef.current) return;
+    const targets = selectedPromises.filter((promise) => {
+      const expired = isPromiseExpired(promise.expiresAt, now, promise.status);
+      return canDisablePaymentPromise(expired ? "expired" : promise.status);
+    });
+    if (!targets.length) {
+      toast.error("Ninguna promesa seleccionada tiene el servicio habilitado");
+      return;
+    }
+    setActionError(null);
+    setConfirm({ type: "disable", promises: targets });
+  };
+
+  const handleOpenBulkDelete = () => {
+    if (busyRef.current || !selectedPromises.length) return;
+    setActionError(null);
+    setConfirm({ type: "delete", promises: selectedPromises });
   };
 
   const handleConfirmOpenChange = (open: boolean) => {
@@ -371,10 +423,94 @@ export const PaymentsPromisesPanel = ({
     void runAction("retry", promiseId);
   };
 
+  const postPromiseAction = async (action: PromiseAction, promiseId: string) => {
+    const params = new URLSearchParams();
+    if (franchiseOrganizationId) params.set("franchise", franchiseOrganizationId);
+    const body: Record<string, unknown> = {
+      action,
+      promise_id: promiseId,
+    };
+    if (action === "retry") body.agent_id = agentId;
+    const response = await fetch(`/api/crm/smartolt/promises?${params.toString()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = (await response.json()) as PromisesPayload;
+    if (Array.isArray(payload.promises)) {
+      setPromises(payload.promises);
+    }
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || actionErrorFallback[action]);
+    }
+  };
+
+  const runBulkAction = async (action: PromiseAction, targets: PaymentPromiseRow[]) => {
+    if (busyRef.current || !targets.length) return;
+    if (action === "retry" && !agentId) {
+      toast.error("No hay un agente en sesión para reintentar");
+      return;
+    }
+
+    busyRef.current = true;
+    setBusyId(targets[0].id);
+    setBusyAction(action);
+    setActionError(null);
+    try {
+      const result = await runBulkSequential(targets, async (promise) => {
+        await postPromiseAction(action, promise.id);
+      });
+      await loadPromises({ silent: true });
+      selection.clear();
+      if (action !== "retry") {
+        setConfirm(null);
+        setActionError(null);
+      }
+      const message = bulkResultMessage(result, {
+        singular: "promesa",
+        plural: "promesas",
+        verb:
+          action === "retry"
+            ? "reintentadas"
+            : action === "disable"
+              ? "inhabilitadas"
+              : "eliminadas",
+      });
+      if (result.failed) toast.error(message);
+      else toast.success(message);
+      onChanged?.();
+    } catch (actionErrorValue) {
+      const message =
+        actionErrorValue instanceof Error
+          ? actionErrorValue.message
+          : actionErrorFallback[action];
+      setActionError(message);
+      toast.error(message);
+    } finally {
+      busyRef.current = false;
+      setBusyId(null);
+      setBusyAction(null);
+    }
+  };
+
+  const handleBulkRetry = () => {
+    const targets = selectedPromises.filter((promise) => promise.status === "failed");
+    if (!targets.length) {
+      toast.error("Ninguna promesa seleccionada está fallida");
+      return;
+    }
+    void runBulkAction("retry", targets);
+  };
+
   const handleConfirmAction = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     if (!confirm) return;
-    void runAction(confirm.type, confirm.promise.id);
+    const targets = confirmTargets(confirm);
+    if (targets.length === 1 && !("promises" in confirm)) {
+      void runAction(confirm.type, targets[0].id);
+      return;
+    }
+    void runBulkAction(confirm.type, targets);
   };
 
   const dialog = confirm ? confirmCopy(confirm) : null;
@@ -475,11 +611,53 @@ export const PaymentsPromisesPanel = ({
           </p>
         ) : null}
 
+        <BulkActionsBar
+          selectedCount={selection.selectedIds.length}
+          noun={
+            selection.selectedIds.length === 1
+              ? "promesa seleccionada"
+              : "promesas seleccionadas"
+          }
+          disabled={isBusy}
+          onClear={selection.clear}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isBusy}
+            onClick={handleBulkRetry}>
+            Reintentar seleccionadas
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isBusy}
+            onClick={handleOpenBulkDisable}>
+            Inhabilitar seleccionadas
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            disabled={isBusy}
+            onClick={handleOpenBulkDelete}>
+            Eliminar seleccionadas
+          </Button>
+        </BulkActionsBar>
+
         {pageRows.length > 0 ? (
           <Card className={`min-w-0 gap-0 overflow-hidden rounded-2xl border-0 py-0 shadow-none ${CRM_SURFACES.elevated}`}>
             <Table className="min-w-[1080px]">
               <TableHeader>
                 <TableRow className="bg-muted hover:bg-muted">
+                  <TableHead className="w-10">
+                    <TableSelectCheckbox
+                      checked={headerSelectState(selection.allSelected, selection.someSelected)}
+                      onCheckedChange={selection.toggleAll}
+                      label="Seleccionar todas las promesas de esta página"
+                    />
+                  </TableHead>
                   <TableHead className={CRM_SURFACES.textMuted}>Cliente</TableHead>
                   <TableHead className={CRM_SURFACES.textMuted}>Cédula</TableHead>
                   <TableHead className={CRM_SURFACES.textMuted}>ONUs</TableHead>
@@ -521,6 +699,13 @@ export const PaymentsPromisesPanel = ({
                           ? "bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
                           : CRM_SURFACES.hover
                       }>
+                      <TableCell>
+                        <TableSelectCheckbox
+                          checked={selection.isSelected(promise.id)}
+                          onCheckedChange={() => selection.toggle(promise.id)}
+                          label={`Seleccionar promesa de ${promise.clientName}`}
+                        />
+                      </TableCell>
                       <TableCell>
                         <div
                           className={`max-w-48 truncate font-semibold ${CRM_SURFACES.textPrimary}`}

@@ -30,6 +30,10 @@ import {
 } from "../../_lib/payment-methods";
 import { CRM_SURFACES, CRM_TABLE } from "../../_lib/crm-theme";
 import { CrmButton } from "../shared/crm-button";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 const STATUS_BADGE_CLASS: Record<PaymentMethodUiStatus, string> = {
   active:
@@ -43,6 +47,11 @@ interface PaymentMethodsTableProps {
   methods: OrganizationPaymentMethod[];
   canEdit: boolean;
   busyKey: PaymentMethodKey | null;
+  selectedKeys: PaymentMethodKey[];
+  allSelected: boolean;
+  someSelected: boolean;
+  onToggleSelect: (methodKey: PaymentMethodKey) => void;
+  onToggleSelectAll: () => void;
   onEdit: (methodKey: PaymentMethodKey) => void;
   onMove: (methodKey: PaymentMethodKey, direction: -1 | 1) => void;
 }
@@ -51,6 +60,11 @@ export const PaymentMethodsTable = ({
   methods,
   canEdit,
   busyKey,
+  selectedKeys,
+  allSelected,
+  someSelected,
+  onToggleSelect,
+  onToggleSelectAll,
   onEdit,
   onMove,
 }: PaymentMethodsTableProps) => {
@@ -65,6 +79,13 @@ export const PaymentMethodsTable = ({
         <Table className="min-w-[720px]">
           <TableHeader>
             <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
+              <TableHead className="w-10">
+                <TableSelectCheckbox
+                  checked={headerSelectState(allSelected, someSelected)}
+                  onCheckedChange={onToggleSelectAll}
+                  label="Seleccionar todos los métodos de pago"
+                />
+              </TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Método</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Moneda</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Destino</TableHead>
@@ -94,6 +115,13 @@ export const PaymentMethodsTable = ({
                     key={method.method_key}
                     className={cn(CRM_SURFACES.border, CRM_SURFACES.hover)}
                   >
+                    <TableCell>
+                      <TableSelectCheckbox
+                        checked={selectedKeys.includes(method.method_key)}
+                        onCheckedChange={() => onToggleSelect(method.method_key)}
+                        label={`Seleccionar ${PAYMENT_METHOD_LABELS[method.method_key]}`}
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <MethodIcon
@@ -170,7 +198,7 @@ export const PaymentMethodsTable = ({
             ) : (
               <TableRow className={CRM_SURFACES.border}>
                 <TableCell
-                  colSpan={5}
+                  colSpan={6}
                   className={`h-20 text-center ${CRM_SURFACES.textMuted}`}
                 >
                   No hay métodos de pago configurados.

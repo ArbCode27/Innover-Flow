@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AlertTriangle, FileSpreadsheet, Info, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,9 @@ import type {
 } from "../../_lib/payments";
 import {
   applyPaymentToBankStats,
+  canRejectPayment,
   formatPaymentField,
+  isPaymentReadyForApproval,
   normalizeReceptorBank,
 } from "../../_lib/payments";
 import type { Agent } from "../../_lib/types";
@@ -41,6 +43,9 @@ import { PaymentsStatementDialog } from "./payments-statement-dialog";
 import { PaymentsStats } from "./payments-stats";
 import { PaymentsPromisesPanel } from "./payments-promises-panel";
 import { PaymentsTable } from "./payments-table";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -125,6 +130,9 @@ export const PaymentsView = ({
   const [statementOpen, setStatementOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
+  const paymentIds = useMemo(() => payments.map((payment) => payment.id), [payments]);
+  const selection = useTableSelection(paymentIds);
   const hasLoadedRef = useRef(false);
   const requestSeq = useRef(0);
   const [, startTransition] = useTransition();
@@ -222,6 +230,12 @@ export const PaymentsView = ({
   useEffect(() => {
     void loadPayments();
   }, [loadPayments]);
+
+  useEffect(() => {
+    selection.clear();
+    // Clear page selection when the visible payment list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, status, bank, debouncedSearch, dateRange.from, dateRange.to, dateType]);
 
   const handleClearFilters = () => {
     setSearchTerm("");
@@ -509,6 +523,73 @@ export const PaymentsView = ({
     void handlePaymentAction(paymentId, "reject");
   };
 
+  const handleBulkPaymentAction = async (
+    action: "approve" | "approve_manual" | "reject",
+  ) => {
+    if (!canReviewPayments || isBulkBusy || updatingId) return;
+    if (!currentAgent?.id) {
+      toast.error("Sesión de asesor requerida");
+      return;
+    }
+    const selectedPayments = payments.filter((payment) =>
+      selection.selectedIds.includes(payment.id),
+    );
+    if (!selectedPayments.length) return;
+
+    const eligible = selectedPayments.filter((payment) => {
+      if (action === "reject") return canRejectPayment(payment);
+      if (action === "approve_manual") {
+        return canRejectPayment(payment) && Number(payment.amount) > 0;
+      }
+      return isPaymentReadyForApproval(payment);
+    });
+
+    if (!eligible.length) {
+      toast.error("Ninguno de los pagos seleccionados admite esta acción");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      action === "reject"
+        ? `¿Rechazar ${eligible.length} pagos seleccionados?`
+        : `¿Aprobar ${eligible.length} pagos seleccionados?`,
+    );
+    if (!confirmed) return;
+
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(eligible, async (payment) => {
+        const response = await fetch("/api/crm/payments", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: payment.id,
+            action,
+            agent_id: currentAgent?.id,
+          }),
+        });
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.error || "No se pudo actualizar el pago");
+        }
+      });
+      selection.clear();
+      await loadPayments("refresh");
+      const message = bulkResultMessage(result, {
+        singular: "pago",
+        plural: "pagos",
+        verb: action === "reject" ? "rechazados" : "aprobados",
+      });
+      if (result.failed) toast.error(message);
+      else toast.success(message);
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
   const handleConfirmManual = () => {
     if (!manualPayment) return;
     void handlePaymentAction(manualPayment.id, "approve_manual");
@@ -694,11 +775,52 @@ export const PaymentsView = ({
         <LoadingState label="Cargando pagos..." />
       ) : (
         <>
+          {canReviewPayments ? (
+            <BulkActionsBar
+              selectedCount={selection.selectedIds.length}
+              noun={
+                selection.selectedIds.length === 1
+                  ? "pago seleccionado"
+                  : "pagos seleccionados"
+              }
+              disabled={isBulkBusy || Boolean(updatingId)}
+              onClear={selection.clear}>
+              <CrmButton
+                type="button"
+                size="sm"
+                variant="success"
+                disabled={isBulkBusy || Boolean(updatingId)}
+                onClick={() => void handleBulkPaymentAction("approve")}>
+                Aprobar seleccionados
+              </CrmButton>
+              <CrmButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isBulkBusy || Boolean(updatingId)}
+                onClick={() => void handleBulkPaymentAction("approve_manual")}>
+                Aprobar manual
+              </CrmButton>
+              <CrmButton
+                type="button"
+                size="sm"
+                variant="danger"
+                disabled={isBulkBusy || Boolean(updatingId)}
+                onClick={() => void handleBulkPaymentAction("reject")}>
+                Rechazar seleccionados
+              </CrmButton>
+            </BulkActionsBar>
+          ) : null}
           <PaymentsTable
             payments={payments}
             updatingId={updatingId}
             canReviewPayments={canReviewPayments}
             saeConnected={saeConnected}
+            selectedIds={selection.selectedIds}
+            allSelected={selection.allSelected}
+            someSelected={selection.someSelected}
+            onToggleSelect={selection.toggle}
+            onToggleSelectAll={selection.toggleAll}
             onApprove={handleApprove}
             onApproveManual={(paymentId) => {
               const payment = payments.find((item) => item.id === paymentId) ?? null;

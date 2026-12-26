@@ -14,6 +14,9 @@ import { CRM_SURFACES } from "../../_lib/crm-theme";
 import { CrmButton } from "../shared/crm-button";
 import type { SaeBankAccount } from "../../_lib/sae-account-payments";
 import { PaymentMethodsTable } from "./payment-methods-table";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
 import { PaymentMethodFormDialog } from "./payment-method-form-dialog";
 import { SaeBanksSettings } from "./sae-banks-settings";
 import { StatementBanksSettings } from "./statement-banks-settings";
@@ -42,6 +45,14 @@ export const PaymentMethodsSettingsSection = ({
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [editingKey, setEditingKey] = useState<PaymentMethodKey | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const methodKeys = useMemo(
+    () => methods.map((method) => method.method_key),
+    [methods],
+  );
+  const selection = useTableSelection(methodKeys);
+  const selectedMethods = methods.filter((method) =>
+    selection.selectedIds.includes(method.method_key),
+  );
 
   const loadMethods = useCallback(async () => {
     setIsLoading(true);
@@ -208,6 +219,36 @@ export const PaymentMethodsSettingsSection = ({
     setDialogOpen(true);
   };
 
+  const handleBulkEnabled = async (isEnabled: boolean) => {
+    if (!canEdit || !selectedMethods.length || busyKey) return;
+    setBusyKey(selectedMethods[0].method_key);
+    try {
+      const result = await runBulkSequential(selectedMethods, async (method) => {
+        const saved = await persistMethod({
+          ...toPersistDraft(method),
+          is_enabled: isEnabled,
+        });
+        setMethods((current) =>
+          current.map((item) =>
+            item.method_key === saved.method_key ? cloneMethod(saved) : item,
+          ),
+        );
+      });
+      const message = bulkResultMessage(result, {
+        singular: "método",
+        plural: "métodos",
+        verb: isEnabled ? "habilitados" : "ocultos",
+      });
+      if (result.failed) toast.error(message);
+      else {
+        toast.success(message);
+        selection.clear();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleDialogSubmit = async (payload: PersistDraft) => {
     setIsSaving(true);
     try {
@@ -294,15 +335,50 @@ export const PaymentMethodsSettingsSection = ({
         ) : null}
 
         {!isLoading && !loadError ? (
-          <PaymentMethodsTable
-            methods={methods}
-            canEdit={canEdit}
-            busyKey={busyKey}
-            onEdit={handleOpenEdit}
-            onMove={(methodKey, direction) =>
-              void handleMove(methodKey, direction)
-            }
-          />
+          <>
+            {canEdit ? (
+              <BulkActionsBar
+                selectedCount={selection.selectedIds.length}
+                noun={
+                  selection.selectedIds.length === 1
+                    ? "método seleccionado"
+                    : "métodos seleccionados"
+                }
+                disabled={Boolean(busyKey)}
+                onClear={selection.clear}>
+                <CrmButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void handleBulkEnabled(true)}>
+                  Habilitar seleccionados
+                </CrmButton>
+                <CrmButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void handleBulkEnabled(false)}>
+                  Ocultar seleccionados
+                </CrmButton>
+              </BulkActionsBar>
+            ) : null}
+            <PaymentMethodsTable
+              methods={methods}
+              canEdit={canEdit}
+              busyKey={busyKey}
+              selectedKeys={selection.selectedIds}
+              allSelected={selection.allSelected}
+              someSelected={selection.someSelected}
+              onToggleSelect={selection.toggle}
+              onToggleSelectAll={selection.toggleAll}
+              onEdit={handleOpenEdit}
+              onMove={(methodKey, direction) =>
+                void handleMove(methodKey, direction)
+              }
+            />
+          </>
         ) : null}
 
         {!canEdit ? (

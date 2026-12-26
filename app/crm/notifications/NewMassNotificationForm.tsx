@@ -105,6 +105,7 @@ interface Props {
   onOpenChange?: (open: boolean) => void;
   defaultBoard?: number;
   defaultPort?: number;
+  defaultGroups?: Array<{ board: number; port: number }>;
   trigger?: React.ReactNode;
 }
 
@@ -116,6 +117,7 @@ export const NewMassNotificationForm = ({
   onOpenChange: controlledOnOpenChange,
   defaultBoard,
   defaultPort,
+  defaultGroups,
   trigger,
 }: Props) => {
   const [internalOpen, setInternalOpen] = useState(false);
@@ -148,6 +150,17 @@ export const NewMassNotificationForm = ({
 
   // Sincronizar board/port si cambian los defaults al abrir para un puerto específico
   useEffect(() => {
+    if (defaultGroups?.length) {
+      setGroups(
+        defaultGroups.map((group, index) => ({
+          id: `group-preset-${group.board}-${group.port}-${index}`,
+          board: group.board,
+          port: group.port,
+          status: "all" as const,
+        })),
+      );
+      return;
+    }
     if (defaultBoard !== undefined && defaultPort !== undefined) {
       setGroups([
         {
@@ -158,7 +171,7 @@ export const NewMassNotificationForm = ({
         },
       ]);
     }
-  }, [defaultBoard, defaultPort]);
+  }, [defaultBoard, defaultPort, defaultGroups]);
 
   const handleAddGroup = () => {
     const nextGroupNum = groups.length + 1;

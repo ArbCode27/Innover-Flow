@@ -35,6 +35,13 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { CrmButton } from "../shared/crm-button";
 import { LoadingState } from "../shared/loading-state";
+import { BulkActionsBar } from "../shared/bulk-actions-bar";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
+import { useTableSelection } from "../../_hooks/use-table-selection";
+import { bulkResultMessage, runBulkSequential } from "../../_lib/bulk-actions";
 import {
   CRM_FOCUS_RING,
   CRM_PANEL,
@@ -210,6 +217,10 @@ export const NetworkMonitoringView = ({
   const [isNotifyModalOpen, setIsNotifyModalOpen] = useState(false);
   const [targetBoard, setTargetBoard] = useState<number>(1);
   const [targetPort, setTargetPort] = useState<number>(1);
+  const [targetGroups, setTargetGroups] = useState<
+    Array<{ board: number; port: number }>
+  >([]);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
 
   // Referencias a secciones para scroll suave
   const clientsSectionRef = useRef<HTMLDivElement | null>(null);
@@ -432,6 +443,7 @@ export const NetworkMonitoringView = ({
   const handleOpenTargetNotification = (board: number, port: number) => {
     setTargetBoard(board);
     setTargetPort(port);
+    setTargetGroups([{ board, port }]);
     setIsNotifyModalOpen(true);
   };
 
@@ -706,6 +718,114 @@ export const NetworkMonitoringView = ({
       return a.port - b.port;
     });
   }, [filteredClients, portsSummary]);
+
+  const filteredClientIds = useMemo(
+    () => filteredClients.map((client) => client.id),
+    [filteredClients],
+  );
+  const clientSelection = useTableSelection(filteredClientIds);
+  const selectedClients = filteredClients.filter((client) =>
+    clientSelection.selectedIds.includes(client.id),
+  );
+  const portKeys = useMemo(
+    () => portsSummary.map((port) => `${port.board}-${port.port}`),
+    [portsSummary],
+  );
+  const portSelection = useTableSelection(portKeys);
+  const selectedPorts = portsSummary.filter((port) =>
+    portSelection.selectedIds.includes(`${port.board}-${port.port}`),
+  );
+
+  const handleBulkNotifyPorts = () => {
+    if (!selectedPorts.length) return;
+    setTargetBoard(selectedPorts[0].board);
+    setTargetPort(selectedPorts[0].port);
+    setTargetGroups(
+      selectedPorts.map((port) => ({ board: port.board, port: port.port })),
+    );
+    setIsNotifyModalOpen(true);
+  };
+
+  const handleBulkNotifySelectedClients = () => {
+    if (!selectedClients.length) return;
+    const uniquePorts = Array.from(
+      new Map(
+        selectedClients.map((client) => [
+          `${client.board}-${client.port}`,
+          { board: client.board, port: client.port },
+        ]),
+      ).values(),
+    );
+    setTargetBoard(uniquePorts[0].board);
+    setTargetPort(uniquePorts[0].port);
+    setTargetGroups(uniquePorts);
+    setIsNotifyModalOpen(true);
+  };
+
+  const handleBulkCreateTickets = async () => {
+    if (!selectedClients.length || isBulkBusy) return;
+    if (!onCreateFieldTicket) {
+      toast.info("Abre el módulo de tickets para registrar la orden de servicio.");
+      return;
+    }
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedClients, async (client) => {
+        await onCreateFieldTicket({
+          title: `Incidencia en Tarjeta ${client.board}/P${client.port}: ${client.name}`,
+          description: `Cliente con falla tipo ${client.incidentType}. Señal RX: ${client.rxSignal != null ? `${client.rxSignal} dBm` : "Sin señal"}. ONU: ${client.sn}.`,
+          priority: "alta",
+          crmClientId: client.clientId,
+          clientName: client.name,
+          clientPhone: client.phone || undefined,
+        });
+      });
+      const message = bulkResultMessage(result, {
+        singular: "ticket",
+        plural: "tickets",
+        verb: "creados",
+      });
+      if (result.failed) toast.error(message);
+      else {
+        toast.success(message);
+        clientSelection.clear();
+      }
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkDiagnose = async () => {
+    if (!selectedClients.length || isBulkBusy) return;
+    setIsBulkBusy(true);
+    try {
+      const result = await runBulkSequential(selectedClients, async (client) => {
+        const res = await fetch("/api/crm/smartolt/live-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            onu_external_id: client.onuExternalId,
+            clientId: client.clientId,
+            sn: client.sn,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || `No se pudo diagnosticar a ${client.name}`);
+        }
+      });
+      const message = bulkResultMessage(result, {
+        singular: "equipo",
+        plural: "equipos",
+        verb: "diagnosticados",
+      });
+      if (result.failed) toast.error(message);
+      else toast.success(message);
+      void fetchMonitoringData(true);
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
 
   // Contadores auxiliares
   const losCount = useMemo(
@@ -1488,6 +1608,41 @@ export const NetworkMonitoringView = ({
         </div>
       </div>
 
+      <BulkActionsBar
+        selectedCount={clientSelection.selectedIds.length}
+        noun={
+          clientSelection.selectedIds.length === 1
+            ? "cliente seleccionado"
+            : "clientes seleccionados"
+        }
+        disabled={isBulkBusy}
+        onClear={clientSelection.clear}>
+        <CrmButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkBusy}
+          onClick={() => void handleBulkDiagnose()}>
+          Diagnosticar seleccionados
+        </CrmButton>
+        <CrmButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkBusy}
+          onClick={() => void handleBulkCreateTickets()}>
+          Crear tickets
+        </CrmButton>
+        <CrmButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkBusy}
+          onClick={handleBulkNotifySelectedClients}>
+          Difusión a seleccionados
+        </CrmButton>
+      </BulkActionsBar>
+
       {/* =========================================================================
           7. LISTADO DE CLIENTES AFECTADOS: VISTA AGRUPADA (POR TARJETA/PUERTO)
           ========================================================================= */}
@@ -1586,6 +1741,25 @@ export const NetworkMonitoringView = ({
                       <thead
                         className={`border-b border-white/20 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-slate-400 bg-black/[.01] dark:bg-white/[.01]`}>
                         <tr>
+                          <th scope="col" className="w-10 px-4 py-2.5">
+                            <TableSelectCheckbox
+                              checked={headerSelectState(
+                                group.clients.length > 0 &&
+                                  group.clients.every((client) =>
+                                    clientSelection.isSelected(client.id),
+                                  ),
+                                group.clients.some((client) =>
+                                  clientSelection.isSelected(client.id),
+                                ),
+                              )}
+                              onCheckedChange={() =>
+                                clientSelection.toggleGroup(
+                                  group.clients.map((client) => client.id),
+                                )
+                              }
+                              label={`Seleccionar clientes de tarjeta ${group.board} puerto ${group.port}`}
+                            />
+                          </th>
                           <th scope="col" className="px-4 py-2.5">
                             Cliente
                           </th>
@@ -1618,6 +1792,13 @@ export const NetworkMonitoringView = ({
                             <tr
                               key={client.id}
                               className="transition hover:bg-white/40 dark:hover:bg-white/[.04]">
+                              <td className="px-4 py-3">
+                                <TableSelectCheckbox
+                                  checked={clientSelection.isSelected(client.id)}
+                                  onCheckedChange={() => clientSelection.toggle(client.id)}
+                                  label={`Seleccionar a ${client.name}`}
+                                />
+                              </td>
                               {/* Cliente */}
                               <td className="px-4 py-3 font-medium">
                                 <div className="space-y-0.5">
@@ -1822,6 +2003,16 @@ export const NetworkMonitoringView = ({
               <thead
                 className={`border-b border-white/30 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-slate-400 bg-black/[.02] dark:bg-white/[.02]`}>
                 <tr>
+                  <th scope="col" className="w-10 px-4 py-3">
+                    <TableSelectCheckbox
+                      checked={headerSelectState(
+                        clientSelection.allSelected,
+                        clientSelection.someSelected,
+                      )}
+                      onCheckedChange={clientSelection.toggleAll}
+                      label="Seleccionar todos los clientes afectados"
+                    />
+                  </th>
                   <th scope="col" className="px-4 py-3">
                     Cliente
                   </th>
@@ -1851,7 +2042,7 @@ export const NetworkMonitoringView = ({
               <tbody className="divide-y divide-white/15 dark:divide-white/5">
                 {filteredClients.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-500">
+                    <td colSpan={9} className="p-8 text-center text-slate-500">
                       No se encontraron clientes con los filtros aplicados.
                     </td>
                   </tr>
@@ -1864,6 +2055,13 @@ export const NetworkMonitoringView = ({
                       <tr
                         key={client.id}
                         className="transition hover:bg-white/40 dark:hover:bg-white/[.04]">
+                        <td className="px-4 py-3">
+                          <TableSelectCheckbox
+                            checked={clientSelection.isSelected(client.id)}
+                            onCheckedChange={() => clientSelection.toggle(client.id)}
+                            label={`Seleccionar a ${client.name}`}
+                          />
+                        </td>
                         {/* Cliente */}
                         <td className="px-4 py-3 font-medium">
                           <div className="space-y-0.5">
@@ -2030,6 +2228,25 @@ export const NetworkMonitoringView = ({
           </div>
         </div>
 
+        <div className="px-4 pt-3">
+          <BulkActionsBar
+            selectedCount={portSelection.selectedIds.length}
+            noun={
+              portSelection.selectedIds.length === 1
+                ? "puerto seleccionado"
+                : "puertos seleccionados"
+            }
+            onClear={portSelection.clear}>
+            <CrmButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={handleBulkNotifyPorts}>
+              Difusión a seleccionados
+            </CrmButton>
+          </BulkActionsBar>
+        </div>
+
         {portsSummary.length === 0 ? (
           <div className="p-8 text-center text-xs text-muted-foreground">
             No hay puertos con clientes vinculados actualmente.
@@ -2040,6 +2257,16 @@ export const NetworkMonitoringView = ({
               <thead
                 className={`border-b text-xs uppercase tracking-wider ${CRM_SURFACES.border} ${CRM_SURFACES.textMuted}`}>
                 <tr>
+                  <th scope="col" className="w-10 px-4 py-3">
+                    <TableSelectCheckbox
+                      checked={headerSelectState(
+                        portSelection.allSelected,
+                        portSelection.someSelected,
+                      )}
+                      onCheckedChange={portSelection.toggleAll}
+                      label="Seleccionar todos los puertos"
+                    />
+                  </th>
                   <th scope="col" className="px-4 py-3">
                     Board (Tarjeta)
                   </th>
@@ -2068,6 +2295,15 @@ export const NetworkMonitoringView = ({
                   <tr
                     key={`${tgt.board}-${tgt.port}`}
                     className={`transition-colors ${CRM_SURFACES.hover}`}>
+                    <td className="px-4 py-3">
+                      <TableSelectCheckbox
+                        checked={portSelection.isSelected(`${tgt.board}-${tgt.port}`)}
+                        onCheckedChange={() =>
+                          portSelection.toggle(`${tgt.board}-${tgt.port}`)
+                        }
+                        label={`Seleccionar tarjeta ${tgt.board} puerto ${tgt.port}`}
+                      />
+                    </td>
                     <td className="px-4 py-3 font-mono font-medium">
                       Tarjeta {tgt.board}
                     </td>
@@ -2145,6 +2381,7 @@ export const NetworkMonitoringView = ({
         targetOptions={targets}
         defaultBoard={targetBoard}
         defaultPort={targetPort}
+        defaultGroups={targetGroups}
         organizationId={organizationId}
         onSuccess={() => void fetchMonitoringData(true)}
       />

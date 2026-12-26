@@ -35,12 +35,21 @@ import {
   XCircle,
 } from "lucide-react";
 import { CrmButton } from "../shared/crm-button";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 interface PaymentsTableProps {
   payments: CrmPayment[];
   updatingId: string | null;
   canReviewPayments?: boolean;
   saeConnected?: boolean;
+  selectedIds: string[];
+  allSelected: boolean;
+  someSelected: boolean;
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAll: () => void;
   onApprove: (paymentId: string) => void;
   onApproveManual: (paymentId: string) => void;
   onReject: (paymentId: string) => void;
@@ -71,6 +80,11 @@ export const PaymentsTable = ({
   updatingId,
   canReviewPayments = true,
   saeConnected = false,
+  selectedIds,
+  allSelected,
+  someSelected,
+  onToggleSelect,
+  onToggleSelectAll,
   onApprove,
   onApproveManual,
   onReject,
@@ -96,6 +110,13 @@ export const PaymentsTable = ({
         <Table className="min-w-[1280px]">
           <TableHeader>
             <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
+              <TableHead className="w-10">
+                <TableSelectCheckbox
+                  checked={headerSelectState(allSelected, someSelected)}
+                  onCheckedChange={onToggleSelectAll}
+                  label="Seleccionar todos los pagos de esta página"
+                />
+              </TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Fecha</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Cliente</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Cédula</TableHead>
@@ -151,6 +172,13 @@ export const PaymentsTable = ({
                 <TableRow
                   key={payment.id}
                   className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}>
+                  <TableCell>
+                    <TableSelectCheckbox
+                      checked={selectedIds.includes(payment.id)}
+                      onCheckedChange={() => onToggleSelect(payment.id)}
+                      label={`Seleccionar pago de ${clientName}`}
+                    />
+                  </TableCell>
                   <TableCell>
                     <div className={CRM_SURFACES.textPrimary}>
                       {formatPaymentDate(payment.payment_date)}

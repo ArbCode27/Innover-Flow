@@ -22,11 +22,20 @@ import type { Client, Ticket } from "../../_lib/types";
 import { AvatarInitials } from "../shared/avatar-initials";
 import { CrmButton } from "../shared/crm-button";
 import { StatusBadge } from "../shared/status-badge";
+import {
+  headerSelectState,
+  TableSelectCheckbox,
+} from "../shared/table-select-checkbox";
 
 interface ClientsTableProps {
   clients: Client[];
   tickets: Ticket[];
+  selectedIds: number[];
+  allSelected: boolean;
+  someSelected: boolean;
   emptyMessage?: string;
+  onToggleSelect: (id: number) => void;
+  onToggleSelectAll: () => void;
   onView: (client: Client) => void;
   onEdit: (client: Client) => void;
   onDelete: (client: Client) => void;
@@ -35,7 +44,12 @@ interface ClientsTableProps {
 export const ClientsTable = ({
   clients,
   tickets,
+  selectedIds,
+  allSelected,
+  someSelected,
   emptyMessage = "Sin clientes aún.",
+  onToggleSelect,
+  onToggleSelectAll,
   onView,
   onEdit,
   onDelete,
@@ -46,6 +60,13 @@ export const ClientsTable = ({
         <Table className="min-w-[1180px]">
           <TableHeader>
             <TableRow className={`${CRM_SURFACES.border} hover:bg-transparent`}>
+              <TableHead className="w-10">
+                <TableSelectCheckbox
+                  checked={headerSelectState(allSelected, someSelected)}
+                  onCheckedChange={onToggleSelectAll}
+                  label="Seleccionar todos los clientes de esta página"
+                />
+              </TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Cliente</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Cédula / Doc</TableHead>
               <TableHead className={CRM_SURFACES.textMuted}>Teléfono</TableHead>
@@ -70,6 +91,13 @@ export const ClientsTable = ({
 
                 return (
                   <TableRow key={client.id} className={`${CRM_SURFACES.border} ${CRM_SURFACES.hover}`}>
+                    <TableCell>
+                      <TableSelectCheckbox
+                        checked={selectedIds.includes(client.id)}
+                        onCheckedChange={() => onToggleSelect(client.id)}
+                        label={`Seleccionar a ${client.name}`}
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <AvatarInitials
@@ -180,7 +208,7 @@ export const ClientsTable = ({
               })
             ) : (
               <TableRow className={CRM_SURFACES.border}>
-                <TableCell colSpan={9} className={`h-24 text-center ${CRM_SURFACES.textMuted}`}>
+                <TableCell colSpan={11} className={`h-24 text-center ${CRM_SURFACES.textMuted}`}>
                   {emptyMessage}
                 </TableCell>
               </TableRow>
